@@ -78,7 +78,7 @@ def is_within_framework(path: Path | str | None) -> bool:
 
 
 class WorkspacePaths:
-    """XDG-clean layout separating RoboDesk runtime state (~/.robodesk) from source code."""
+    """Self-contained layout storing runtime state in `<RoboDesk>/.robodesk/` (gitignored)."""
 
     def __init__(self, root: Path | str | None = None) -> None:
         env_root = os.environ.get("ROBODOSK_HOME") or os.environ.get("ROBODOSK_WORKSPACE")
@@ -86,18 +86,14 @@ class WorkspacePaths:
         if root is not None:
             self.root = Path(root).expanduser().resolve()
             self.meta_dir = self.root / ".robodesk"
-            self.cache_dir = self.meta_dir / "cache"
         elif env_root:
             self.root = Path(env_root).expanduser().resolve()
-            self.meta_dir = self.root
-            self.cache_dir = self.meta_dir / "cache"
+            self.meta_dir = self.root if self.root.name == ".robodesk" else self.root / ".robodesk"
         else:
-            xdg_data = os.environ.get("XDG_DATA_HOME")
-            xdg_cache = os.environ.get("XDG_CACHE_HOME")
-            self.root = (Path(xdg_data) / "robodesk" if xdg_data else Path.home() / ".robodesk").resolve()
-            self.meta_dir = self.root
-            self.cache_dir = (Path(xdg_cache) / "robodesk" if xdg_cache else Path.home() / ".cache" / "robodesk").resolve()
+            self.root = FRAMEWORK_ROOT
+            self.meta_dir = FRAMEWORK_ROOT / ".robodesk"
 
+        self.cache_dir = self.meta_dir / "cache"
         self.db_path = self.meta_dir / "robodesk.db"
         self.config_path = self.meta_dir / "config.yaml"
         self.memory_dir = self.meta_dir / "memory"
