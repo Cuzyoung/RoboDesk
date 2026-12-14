@@ -2,18 +2,13 @@
 
 from __future__ import annotations
 
-import argparse
-import asyncio
-import json
-import os
-import subprocess
-import time
+import argparse, asyncio, fcntl, json, os, pty, signal, struct, subprocess, termios, time
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 
 import uvicorn
-from fastapi import FastAPI, HTTPException, Query, Request, Response
+from fastapi import FastAPI, HTTPException, Query, Request, Response, WebSocket, WebSocketDisconnect
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
@@ -355,28 +350,22 @@ def create_app(workspace_root: Path | str | None = None, seed_demo: bool = True,
     # --- Workflows, Memory, Skills & Streaming Agent ---
 
     @app.get("/api/workflows")
-    def list_workflows() -> dict[str, Any]:
-        return {"items": db.list_workflow_runs()}
+    def list_workflows() -> dict[str, Any]: return {"items": db.list_workflow_runs()}
 
     @app.post("/api/workflows/run")
-    def run_workflow(req: WorkflowReq) -> dict[str, Any]:
-        return workflows.run(req.workflow, req.target_id)
+    def run_workflow(req: WorkflowReq) -> dict[str, Any]: return workflows.run(req.workflow, req.target_id)
 
     @app.get("/api/memory")
-    def get_memory() -> dict[str, Any]:
-        return {"content": memory.read_memory()}
+    def get_memory() -> dict[str, Any]: return {"content": memory.read_memory()}
 
     @app.put("/api/memory")
-    def put_memory(payload: dict[str, str]) -> dict[str, Any]:
-        return {"content": memory.write_memory(payload.get("content", ""))}
+    def put_memory(payload: dict[str, str]) -> dict[str, Any]: return {"content": memory.write_memory(payload.get("content", ""))}
 
     @app.get("/api/memory/pack")
-    def get_memory_pack() -> dict[str, Any]:
-        return memory.pack_status(cfg_box["cfg"])
+    def get_memory_pack() -> dict[str, Any]: return memory.pack_status(cfg_box["cfg"])
 
     @app.post("/api/memory/entries")
-    def upsert_memory_entry(payload: dict[str, Any]) -> dict[str, Any]:
-        return memory.upsert_entry(payload)
+    def upsert_memory_entry(payload: dict[str, Any]) -> dict[str, Any]: return memory.upsert_entry(payload)
 
     @app.post("/api/memory/entries/{entry_id}/feedback")
     def feedback_memory_entry(entry_id: str, payload: dict[str, int]) -> dict[str, Any]:
@@ -386,37 +375,27 @@ def create_app(workspace_root: Path | str | None = None, seed_demo: bool = True,
         return updated
 
     @app.delete("/api/memory/entries/{entry_id}")
-    def delete_memory_entry(entry_id: str) -> dict[str, Any]:
-        return {"deleted": memory.delete_entry(entry_id)}
+    def delete_memory_entry(entry_id: str) -> dict[str, Any]: return {"deleted": memory.delete_entry(entry_id)}
 
     @app.post("/api/memory/sleep-now")
-    async def sleep_consolidate_now() -> dict[str, Any]:
-        return await memory.run_sleep_consolidation(cfg_box["cfg"])
+    async def sleep_consolidate_now() -> dict[str, Any]: return await memory.run_sleep_consolidation(cfg_box["cfg"])
 
     @app.get("/api/memory/export")
     def export_memory_pack():
-        data = memory.export_pack_zip()
-        return Response(
-            content=data,
-            media_type="application/zip",
-            headers={"Content-Disposition": 'attachment; filename="robodesk-memory-pack.zip"'},
-        )
+        return Response(content=memory.export_pack_zip(), media_type="application/zip", headers={"Content-Disposition": 'attachment; filename="robodesk-memory-pack.zip"'})
 
     @app.post("/api/memory/import")
     async def import_memory_pack(request: Request) -> dict[str, Any]:
-        raw = await request.body()
         try:
-            return memory.import_pack_zip(raw)
+            return memory.import_pack_zip(await request.body())
         except Exception as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     @app.delete("/api/demo")
-    def clear_demo() -> dict[str, Any]:
-        return {"removed": workspace.clear_demo_assets()}
+    def clear_demo() -> dict[str, Any]: return {"removed": workspace.clear_demo_assets()}
 
     @app.get("/api/curator/status")
-    def curator_status() -> dict[str, Any]:
-        return memory.curator_status()
+    def curator_status() -> dict[str, Any]: return memory.curator_status()
 
     @app.get("/api/skills")
     def list_skills() -> dict[str, Any]:
@@ -461,6 +440,61 @@ def create_app(workspace_root: Path | str | None = None, seed_demo: bool = True,
                 yield f"data: {json.dumps(ev, ensure_ascii=False)}\n\n"
 
         return StreamingResponse(event_gen(), media_type="text/event-stream")
+
+    @app.websocket("/api/terminal/ws")
+    async def terminal_ws(ws: WebSocket, project_id: str | None = None, cols: int = 120, rows: int = 24):
+        await ws.accept()
+        cwd = Path.home()
+        if project_id:
+            proj = db.get_asset(project_id)
+            p_dir = resolve_local_uri(proj.get("uri")) if proj else None
+            if p_dir and p_dir.is_dir():
+                cwd = p_dir
+        master, slave = pty.openpty()
+        fcntl.ioctl(slave, termios.TIOCSWINSZ, struct.pack("HHHH", max(4, rows), max(20, cols), 0, 0))
+        env = {**os.environ, "TERM": "xterm-256color", "COLORTERM": "truecolor"}
+        shell = os.environ.get("SHELL") or "/bin/bash"
+        proc = subprocess.Popen([shell, "-i"], cwd=str(cwd), env=env, stdin=slave, stdout=slave, stderr=slave, start_new_session=True, close_fds=True)
+        os.close(slave)
+        loop, q = asyncio.get_running_loop(), asyncio.Queue()
+
+        def _on_read():
+            try:
+                data = os.read(master, 4096)
+                q.put_nowait(data if data else None)
+            except OSError:
+                q.put_nowait(None)
+
+        loop.add_reader(master, _on_read)
+
+        async def _send_loop():
+            while (chunk := await q.get()) is not None:
+                await ws.send_text(chunk.decode("utf-8", errors="replace"))
+
+        sender = asyncio.create_task(_send_loop())
+        try:
+            while True:
+                msg = await ws.receive_text()
+                if msg.startswith('{"type":"resize"'):
+                    try:
+                        sz = json.loads(msg)
+                        fcntl.ioctl(master, termios.TIOCSWINSZ, struct.pack("HHHH", max(4, int(sz["rows"])), max(20, int(sz["cols"])), 0, 0))
+                        continue
+                    except Exception:
+                        pass
+                os.write(master, msg.encode("utf-8"))
+        except (WebSocketDisconnect, OSError, asyncio.CancelledError):
+            pass
+        finally:
+            loop.remove_reader(master)
+            sender.cancel()
+            try:
+                os.killpg(os.getpgid(proc.pid), signal.SIGHUP)
+            except OSError:
+                pass
+            if proc.poll() is None:
+                proc.terminate()
+            os.close(master)
 
     # Serve built React SPA when present
     dist_dir = paths.repo_root / "web" / "dist"

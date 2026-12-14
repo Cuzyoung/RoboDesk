@@ -10,6 +10,7 @@ import {
   Plus,
   Settings,
   Sparkles,
+  TerminalSquare,
   Trash2,
   X,
 } from "lucide-react";
@@ -35,6 +36,8 @@ interface Props {
   onOpenSettings: () => void;
   onOpenCreate: (kind: "project" | "dataset" | "paper" | "repo" | "note") => void;
   onClearDemo: () => void;
+  terminalOpen: boolean;
+  onToggleTerminal: () => void;
 }
 
 const isDemoAsset = (a: Asset) =>
@@ -60,6 +63,8 @@ export function Sidebar({
   onOpenSettings,
   onOpenCreate,
   onClearDemo,
+  terminalOpen,
+  onToggleTerminal,
 }: Props) {
   const byKind = (k: Asset["kind"]) => projectAssets.filter((a) => a.kind === k);
   const activeProj = projects.find((p) => p.id === activeProjectId);
@@ -171,7 +176,16 @@ export function Sidebar({
         </div>
       </div>
 
-      <div className="border-t border-zinc-800 p-2.5">
+      <div className="space-y-1.5 border-t border-zinc-800 p-2.5">
+        <button
+          onClick={onToggleTerminal}
+          className={`flex w-full items-center justify-between rounded-xl border px-3 py-2 text-xs font-medium ${
+            terminalOpen ? "border-sky-500/50 bg-sky-500/15 text-sky-200" : "border-zinc-800 bg-zinc-900 text-zinc-200 hover:border-zinc-700"
+          }`}
+        >
+          <span className="inline-flex items-center gap-2"><TerminalSquare className="h-4 w-4 text-sky-400" /> 本机终端</span>
+          <kbd className="mono text-[10px] text-zinc-400">Ctrl+`</kbd>
+        </button>
         <button
           onClick={onOpenSettings}
           className="flex w-full items-center justify-between rounded-xl border border-zinc-800 bg-zinc-900 px-3 py-2 text-xs text-zinc-200 hover:border-zinc-700"

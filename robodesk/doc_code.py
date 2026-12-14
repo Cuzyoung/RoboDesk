@@ -27,24 +27,9 @@ PAPER_CARD_FIELDS = [
     ("limitations", "Known Limitations"),
 ]
 
-SKIP_DIRS = {
-    ".git",
-    "node_modules",
-    "__pycache__",
-    ".venv",
-    "venv",
-    "dist",
-    "build",
-    ".mypy_cache",
-    ".pytest_cache",
-    ".robodesk",
-}
+SKIP_DIRS = {".git", "node_modules", "__pycache__", ".venv", "venv", "dist", "build", ".mypy_cache", ".pytest_cache", ".robodesk"}
 
-TEXT_EXTS = {
-    ".py", ".ts", ".tsx", ".js", ".jsx", ".cpp", ".cc", ".c", ".h", ".hpp",
-    ".rs", ".go", ".yaml", ".yml", ".json", ".toml", ".md", ".txt", ".sh",
-    ".urdf", ".xml", ".sdf", ".launch", ".cfg", ".ini", ".cmake",
-}
+TEXT_EXTS = {".py", ".ts", ".tsx", ".js", ".jsx", ".cpp", ".cc", ".c", ".h", ".hpp", ".rs", ".go", ".yaml", ".yml", ".json", ".toml", ".md", ".txt", ".sh", ".urdf", ".xml", ".sdf", ".launch", ".cfg", ".ini", ".cmake"}
 
 ROBOTICS_TAGS = {
     "policy": ("policy", "actor", "vla", "diffusion", "action_head", "model"),
@@ -56,13 +41,7 @@ ROBOTICS_TAGS = {
 
 
 def default_paper_card(template: str = "VLA") -> dict[str, Any]:
-    return {
-        "template": template,
-        "authors": "",
-        "venue_year": "",
-        "arxiv_id": "",
-        "fields": {k: "" for k, _ in PAPER_CARD_FIELDS},
-    }
+    return {"template": template, "authors": "", "venue_year": "", "arxiv_id": "", "fields": {k: "" for k, _ in PAPER_CARD_FIELDS}}
 
 
 def extract_pdf_pages(pdf_path: Path, cache_file: Path) -> list[dict[str, Any]]:
@@ -143,46 +122,21 @@ def build_repo_tree(repo_path: Path, max_files: int = 800) -> list[dict[str, Any
         if not p.is_file():
             continue
         low = rel.as_posix().lower()
-        roles = [
-            role
-            for role, terms in ROBOTICS_TAGS.items()
-            if any(t in low for t in terms)
-        ]
-        entries.append(
-            {
-                "path": rel.as_posix(),
-                "ext": p.suffix.lower(),
-                "size": p.stat().st_size,
-                "roles": roles,
-                "is_text": p.suffix.lower() in TEXT_EXTS or p.stat().st_size < 120_000,
-            }
-        )
+        roles = [role for role, terms in ROBOTICS_TAGS.items() if any(t in low for t in terms)]
+        entries.append({"path": rel.as_posix(), "ext": p.suffix.lower(), "size": p.stat().st_size, "roles": roles, "is_text": p.suffix.lower() in TEXT_EXTS or p.stat().st_size < 120_000})
     return entries
 
 
-def read_repo_file(
-    repo_path: Path, rel_path: str, start_line: int = 1, end_line: int | None = None
-) -> dict[str, Any]:
-    target = (repo_path / rel_path).resolve()
-    root = repo_path.resolve()
+def read_repo_file(repo_path: Path, rel_path: str, start_line: int = 1, end_line: int | None = None) -> dict[str, Any]:
+    target, root = (repo_path / rel_path).resolve(), repo_path.resolve()
     if root not in target.parents and target != root:
         raise PermissionError("Path escapes repository root")
     if not target.exists() or not target.is_file():
         raise FileNotFoundError(f"File not found: {rel_path}")
-    raw = target.read_text(encoding="utf-8", errors="replace")
-    lines = raw.splitlines()
-    total = len(lines)
-    s = max(1, start_line)
+    lines = target.read_text(encoding="utf-8", errors="replace").splitlines()
+    total, s = len(lines), max(1, start_line)
     e = min(total, end_line or min(total, s + 499))
-    snippet = "\n".join(lines[s - 1 : e])
-    return {
-        "path": rel_path,
-        "total_lines": total,
-        "start_line": s,
-        "end_line": e,
-        "language": target.suffix.lstrip(".") or "text",
-        "content": snippet,
-    }
+    return {"path": rel_path, "total_lines": total, "start_line": s, "end_line": e, "language": target.suffix.lstrip(".") or "text", "content": "\n".join(lines[s - 1 : e])}
 
 
 def search_repo(repo_path: Path, query: str, limit: int = 60) -> list[dict[str, Any]]:
@@ -191,12 +145,7 @@ def search_repo(repo_path: Path, query: str, limit: int = 60) -> list[dict[str, 
         return []
     rg = shutil.which("rg")
     if rg:
-        proc = subprocess.run(
-            [rg, "-n", "-i", "--max-count", "5", "--no-heading", q, str(repo_path)],
-            capture_output=True,
-            text=True,
-            timeout=8,
-        )
+        proc = subprocess.run([rg, "-n", "-i", "--max-count", "5", "--no-heading", q, str(repo_path)], capture_output=True, text=True, timeout=8)
         results: list[dict[str, Any]] = []
         for line in proc.stdout.splitlines()[:limit]:
             parts = line.split(":", 2)

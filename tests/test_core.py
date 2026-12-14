@@ -223,6 +223,20 @@ def test_full_workbench_api(tmp_path: Path) -> None:
     r_del_repo = client.delete(f"/api/assets/{r_obj['id']}").json()
     assert r_del_repo["mode"] == "unmounted_only" and r_del_repo["disk_deleted"] is False and (ext_dir / "train.py").is_file()
 
+    # Interactive PTY WebSocket terminal smoke test
+    with client.websocket_connect("/api/terminal/ws?cols=80&rows=20") as ws:
+        ws.send_text('{"type":"resize","cols":100,"rows":24}')
+        ws.send_text("echo ROBODESK_PTY_OK && exit\n")
+        collected = ""
+        for _ in range(30):
+            try:
+                collected += ws.receive_text()
+                if "ROBODESK_PTY_OK" in collected:
+                    break
+            except Exception:
+                break
+        assert "ROBODESK_PTY_OK" in collected
+
 
 def test_core_loc_never_exceeds_7000() -> None:
     root = Path(__file__).resolve().parent.parent

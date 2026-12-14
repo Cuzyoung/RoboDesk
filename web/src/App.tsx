@@ -8,6 +8,7 @@ import { MindMapCanvas } from "./components/MindMapCanvas";
 import { MindView } from "./components/MindView";
 import { PapersView } from "./components/PapersView";
 import { Sidebar } from "./components/Sidebar";
+import { TerminalDrawer } from "./components/TerminalDrawer";
 import type { Asset, FsBrowseResult, PublicConfig, SkillInfo, UIAction, ViewKind, ViewportContext } from "./types";
 
 const TOP_TABS: Array<{ id: ViewKind; label: string; icon: any }> = [
@@ -19,28 +20,29 @@ const TOP_TABS: Array<{ id: ViewKind; label: string; icon: any }> = [
   { id: "mind", label: "先验与踩坑", icon: Brain },
 ];
 
-function ResizeHandle({ onDrag }: { onDrag: (dx: number) => void }) {
+function ResizeHandle({ onDrag, dir = "col" }: { onDrag: (delta: number) => void; dir?: "col" | "row" }) {
   const start = (e: React.MouseEvent) => {
     e.preventDefault();
-    let lastX = e.clientX;
+    let last = dir === "col" ? e.clientX : e.clientY;
     const onMove = (ev: MouseEvent) => {
-      onDrag(ev.clientX - lastX);
-      lastX = ev.clientX;
+      const cur = dir === "col" ? ev.clientX : ev.clientY;
+      onDrag(cur - last);
+      last = cur;
     };
     const onUp = () => {
       window.removeEventListener("mousemove", onMove);
       window.removeEventListener("mouseup", onUp);
       document.body.style.cursor = "";
     };
-    document.body.style.cursor = "col-resize";
+    document.body.style.cursor = dir === "col" ? "col-resize" : "row-resize";
     window.addEventListener("mousemove", onMove);
     window.addEventListener("mouseup", onUp);
   };
   return (
     <div
       onMouseDown={start}
-      title="拖动调节面板宽度"
-      className="group relative z-20 w-1.5 shrink-0 cursor-col-resize bg-zinc-800/80 transition hover:bg-sky-500"
+      title={dir === "col" ? "拖动调节面板宽度" : "拖动调节终端高度"}
+      className={dir === "col" ? "z-20 w-1.5 shrink-0 cursor-col-resize bg-zinc-800/80 transition hover:bg-sky-500" : "z-20 h-1.5 shrink-0 cursor-row-resize bg-zinc-800/80 transition hover:bg-sky-500"}
     />
   );
 }
@@ -61,9 +63,12 @@ export default function App() {
   // Draggable pane widths & Ctrl +/- font scale persisted locally
   const [leftW, setLeftW] = useState(() => Number(localStorage.getItem("rd_left_w")) || 280);
   const [rightW, setRightW] = useState(() => Number(localStorage.getItem("rd_right_w")) || 440);
+  const [termOpen, setTermOpen] = useState(false);
+  const [termH, setTermH] = useState(() => Number(localStorage.getItem("rd_term_h")) || 260);
   const [fontPx, setFontPx] = useState(() => Number(localStorage.getItem("rd_font_px")) || 16);
   useEffect(() => { localStorage.setItem("rd_left_w", String(leftW)); }, [leftW]);
   useEffect(() => { localStorage.setItem("rd_right_w", String(rightW)); }, [rightW]);
+  useEffect(() => { localStorage.setItem("rd_term_h", String(termH)); }, [termH]);
   useEffect(() => {
     document.documentElement.style.fontSize = `${fontPx}px`;
     localStorage.setItem("rd_font_px", String(fontPx));
@@ -103,6 +108,9 @@ export default function App() {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
         setSearchOpen((o) => !o);
+      } else if ((e.metaKey || e.ctrlKey) && e.key === "`") {
+        e.preventDefault();
+        setTermOpen((o) => !o);
       } else if ((e.metaKey || e.ctrlKey) && (e.key === "=" || e.key === "+")) {
         e.preventDefault();
         setFontPx((px) => Math.min(22, px + 1));
@@ -331,11 +339,15 @@ export default function App() {
           onOpenArtifact={setActiveArtifact}
           onOpenSettings={() => setSettingsOpen(true)}
           onOpenCreate={setCreateKind}
+          terminalOpen={termOpen}
+          onToggleTerminal={() => setTermOpen((o) => !o)}
         />
 
         <ResizeHandle onDrag={(dx) => setLeftW((w) => Math.max(210, Math.min(460, w + dx)))} />
 
-        {deskOpen && (
+        <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
+          <div className="flex min-h-0 flex-1 overflow-hidden">
+            {deskOpen && (
           <>
             <main className="flex min-w-0 flex-1 flex-col overflow-hidden bg-zinc-950">
               {viewport.view === "mindmap" && (
@@ -424,21 +436,35 @@ export default function App() {
           </>
         )}
 
-        <AgentPanel
-          mode={deskOpen ? "side" : "full"}
-          sideWidth={rightW}
-          sessionId={sessionId}
-          sessionTitle={activeSession?.title}
-          viewport={viewport}
-          providerLabel={providerLabel}
-          isOfflineMode={isOfflineMode}
-          externalPrompt={externalPrompt}
-          onSessionChange={setSessionId}
-          onUIAction={handleUIAction}
-          onRefreshAll={() => { refreshAll(activeProjectId); pollCurator(activeProjectId); }}
-          onOpenSettings={() => setSettingsOpen(true)}
-          onOpenMind={() => updateViewport({ view: "mind" })}
-        />
+            <AgentPanel
+              mode={deskOpen ? "side" : "full"}
+              sideWidth={rightW}
+              sessionId={sessionId}
+              sessionTitle={activeSession?.title}
+              viewport={viewport}
+              providerLabel={providerLabel}
+              isOfflineMode={isOfflineMode}
+              externalPrompt={externalPrompt}
+              onSessionChange={setSessionId}
+              onUIAction={handleUIAction}
+              onRefreshAll={() => { refreshAll(activeProjectId); pollCurator(activeProjectId); }}
+              onOpenSettings={() => setSettingsOpen(true)}
+              onOpenMind={() => updateViewport({ view: "mind" })}
+            />
+          </div>
+          {termOpen && (
+            <>
+              <ResizeHandle dir="row" onDrag={(dy) => setTermH((h) => Math.max(140, Math.min(600, h - dy)))} />
+              <TerminalDrawer
+                height={termH}
+                projectId={activeProjectId}
+                projectTitle={activeProj?.title}
+                projectDir={activeProj?.uri?.replace("local://", "")}
+                onClose={() => setTermOpen(false)}
+              />
+            </>
+          )}
+        </div>
       </div>
 
       {curatorNote && (
