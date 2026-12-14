@@ -245,9 +245,16 @@ export default function App() {
     <div className="flex h-screen w-screen flex-col overflow-hidden bg-zinc-950 text-zinc-100">
       {/* Global Discoverable Top Workbench Bar */}
       <header className="flex h-12 shrink-0 items-center justify-between border-b border-zinc-800 bg-zinc-950 px-4">
-        <div className="flex items-center gap-3">
+        <div className="flex items-center gap-2.5">
+          <svg viewBox="0 0 128 112" className="h-6 w-7 shrink-0" fill="none" aria-hidden="true">
+            <rect x="61" y="7" width="6" height="12" rx="3" fill="#38BDF8" /><circle cx="64" cy="7" r="4.5" fill="#7DD3FC" />
+            <rect x="12" y="43" width="10" height="24" rx="5" fill="#2563EB" /><rect x="106" y="43" width="10" height="24" rx="5" fill="#2563EB" />
+            <rect x="20" y="19" width="88" height="70" rx="24" fill="#2563EB" /><rect x="31" y="34" width="66" height="38" rx="15" fill="#0B1220" />
+            <rect x="44" y="43" width="11" height="20" rx="5.5" fill="#38BDF8" /><rect x="73" y="43" width="11" height="20" rx="5.5" fill="#38BDF8" />
+            <rect x="18" y="99" width="92" height="5" rx="2.5" fill="#38BDF8" />
+          </svg>
           <span className="text-base font-bold tracking-tight text-white">
-            Robo<span className="font-normal text-zinc-400">Desk</span>
+            Robo<span className="text-sky-400">Desk</span>
           </span>
           <span className="text-zinc-700">/</span>
           <span className="max-w-[200px] truncate text-sm font-medium text-sky-300">
