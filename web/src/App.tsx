@@ -273,6 +273,12 @@ export default function App() {
             updateViewport({ projectId: id });
             refreshAll(id);
           }}
+          onDeleteAsset={async (a) => {
+            if (!window.confirm(`确定从桌面移除「${a.title}」吗？（不会删除你电脑上的原始文件）`)) return;
+            await api.deleteAsset(a.id);
+            if (a.kind === "project") setActiveProjectId(undefined);
+            await refreshAll(a.kind === "project" ? undefined : activeProjectId);
+          }}
           onSelectSession={setSessionId}
           onNewSession={async () => {
             const s = await api.createSession("新科研对话", activeProjectId);

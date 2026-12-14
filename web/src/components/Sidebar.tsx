@@ -25,6 +25,7 @@ interface Props {
   providerBadge: string;
   codexReady: boolean;
   onSelectProject: (id: string) => void;
+  onDeleteAsset: (a: Asset) => void;
   onSelectSession: (id: string) => void;
   onNewSession: () => void;
   onDeleteSession: (id: string) => void;
@@ -45,6 +46,7 @@ export function Sidebar({
   providerBadge,
   codexReady,
   onSelectProject,
+  onDeleteAsset,
   onSelectSession,
   onNewSession,
   onDeleteSession,
@@ -70,17 +72,28 @@ export function Sidebar({
             <FolderPlus className="h-3.5 w-3.5" /> 新建项目
           </button>
         </div>
-        <select
-          value={activeProjectId || ""}
-          onChange={(e) => onSelectProject(e.target.value)}
-          className="w-full rounded-lg border border-zinc-700 bg-zinc-900 px-2.5 py-2 text-sm font-semibold text-white focus:border-sky-500 focus:outline-none"
-        >
-          {projects.map((p) => (
-            <option key={p.id} value={p.id}>
-              📁 {p.title}
-            </option>
-          ))}
-        </select>
+        <div className="flex items-center gap-1.5">
+          <select
+            value={activeProjectId || ""}
+            onChange={(e) => onSelectProject(e.target.value)}
+            className="min-w-0 flex-1 rounded-lg border border-zinc-700 bg-zinc-900 px-2.5 py-2 text-sm font-semibold text-white focus:border-sky-500 focus:outline-none"
+          >
+            {projects.map((p) => (
+              <option key={p.id} value={p.id}>
+                📁 {p.title}
+              </option>
+            ))}
+          </select>
+          {activeProj && (
+            <button
+              onClick={() => onDeleteAsset(activeProj)}
+              title="删除当前项目（不删本地文件夹）"
+              className="rounded-lg border border-zinc-800 p-2 text-zinc-400 hover:border-rose-500/40 hover:text-rose-400"
+            >
+              <Trash2 className="h-4 w-4" />
+            </button>
+          )}
+        </div>
         {folderHint && (
           <div className="mono mt-1.5 truncate px-1 text-xs text-zinc-500" title={folderHint}>
             {folderHint}
@@ -117,7 +130,7 @@ export function Sidebar({
                 <button
                   onClick={() => onDeleteSession(s.id)}
                   title="删除对话（仅清除聊天记录，不删本地文件与已沉淀记忆）"
-                  className="ml-1 hidden rounded p-1 text-zinc-500 hover:text-rose-400 group-hover:block"
+                  className="ml-1 rounded p-1 text-zinc-500 opacity-50 transition hover:text-rose-400 group-hover:opacity-100"
                 >
                   <Trash2 className="h-3.5 w-3.5" />
                 </button>
@@ -132,12 +145,12 @@ export function Sidebar({
             <Folder className="h-3.5 w-3.5 text-sky-400" /> 本项目关联目录与资料
           </div>
           <div className="space-y-3">
-            <FolderGroup title="轨迹目录" icon={Database} items={byKind("dataset")} activeId={viewport.view === "data" ? viewport.datasetId : undefined} onAdd={() => onOpenCreate("dataset")} onSelect={(a) => onNavigate({ view: "data", datasetId: a.id })} />
-            <FolderGroup title="代码目录" icon={Code2} items={byKind("repo")} activeId={viewport.view === "code" ? viewport.repoId : undefined} onAdd={() => onOpenCreate("repo")} onSelect={(a) => onNavigate({ view: "code", repoId: a.id })} />
-            <FolderGroup title="论文" icon={FileText} items={byKind("paper")} activeId={viewport.view === "papers" ? viewport.paperId : undefined} onAdd={() => onOpenCreate("paper")} onSelect={(a) => onNavigate({ view: "papers", paperId: a.id })} />
-            <FolderGroup title="笔记 / 导图" icon={Brain} items={byKind("note")} activeId={viewport.view === "mind" || viewport.view === "mindmap" ? viewport.noteId : undefined} onAdd={() => onOpenCreate("note")} onSelect={(a) => onNavigate({ view: "mindmap", noteId: a.id })} />
+            <FolderGroup title="轨迹目录" icon={Database} items={byKind("dataset")} activeId={viewport.view === "data" ? viewport.datasetId : undefined} onAdd={() => onOpenCreate("dataset")} onSelect={(a) => onNavigate({ view: "data", datasetId: a.id })} onDelete={onDeleteAsset} />
+            <FolderGroup title="代码目录" icon={Code2} items={byKind("repo")} activeId={viewport.view === "code" ? viewport.repoId : undefined} onAdd={() => onOpenCreate("repo")} onSelect={(a) => onNavigate({ view: "code", repoId: a.id })} onDelete={onDeleteAsset} />
+            <FolderGroup title="论文" icon={FileText} items={byKind("paper")} activeId={viewport.view === "papers" ? viewport.paperId : undefined} onAdd={() => onOpenCreate("paper")} onSelect={(a) => onNavigate({ view: "papers", paperId: a.id })} onDelete={onDeleteAsset} />
+            <FolderGroup title="笔记 / 导图" icon={Brain} items={byKind("note")} activeId={viewport.view === "mind" || viewport.view === "mindmap" ? viewport.noteId : undefined} onAdd={() => onOpenCreate("note")} onSelect={(a) => onNavigate({ view: "mindmap", noteId: a.id })} onDelete={onDeleteAsset} />
             {byKind("artifact").length > 0 && (
-              <FolderGroup title="分析产物" icon={Sparkles} items={byKind("artifact")} onSelect={onOpenArtifact} />
+              <FolderGroup title="分析产物" icon={Sparkles} items={byKind("artifact")} onSelect={onOpenArtifact} onDelete={onDeleteAsset} />
             )}
           </div>
         </div>
@@ -160,19 +173,10 @@ export function Sidebar({
 }
 
 function FolderGroup({
-  title,
-  icon: Icon,
-  items,
-  activeId,
-  onAdd,
-  onSelect,
+  title, icon: Icon, items, activeId, onAdd, onSelect, onDelete,
 }: {
-  title: string;
-  icon: any;
-  items: Asset[];
-  activeId?: string;
-  onAdd?: () => void;
-  onSelect: (a: Asset) => void;
+  title: string; icon: any; items: Asset[]; activeId?: string;
+  onAdd?: () => void; onSelect: (a: Asset) => void; onDelete: (a: Asset) => void;
 }) {
   return (
     <div>
@@ -188,15 +192,14 @@ function FolderGroup({
       </div>
       <div className="space-y-0.5">
         {items.slice(0, 8).map((a) => (
-          <button
-            key={a.id}
-            onClick={() => onSelect(a)}
-            className={`block w-full truncate rounded-lg px-2.5 py-1.5 text-left text-sm ${
-              activeId === a.id ? "bg-zinc-800 font-medium text-white" : "text-zinc-300 hover:bg-zinc-900 hover:text-white"
-            }`}
-          >
-            {a.title}
-          </button>
+          <div key={a.id} className={`group flex items-center justify-between rounded-lg px-2 py-1 ${activeId === a.id ? "bg-zinc-800 text-white" : "text-zinc-300 hover:bg-zinc-900"}`}>
+            <button onClick={() => onSelect(a)} className="min-w-0 flex-1 truncate text-left text-sm">
+              {a.title}
+            </button>
+            <button onClick={() => onDelete(a)} title="移出桌面（不删电脑原文件）" className="ml-1 rounded p-1 text-zinc-500 opacity-40 hover:text-rose-400 group-hover:opacity-100">
+              <Trash2 className="h-3.5 w-3.5" />
+            </button>
+          </div>
         ))}
       </div>
     </div>
