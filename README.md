@@ -17,15 +17,14 @@ See [ARCHITECTURE.md](ARCHITECTURE.md) for the 6 core modules and the 3 reserved
 ## Quick Start
 
 ```bash
-# 1. Create Python environment & install backend
-uv venv .venv
-uv pip install --python .venv/bin/python -e ".[dev]"
+# 1. Sync Python environment with uv
+uv sync --extra dev
 
-# 2. Build local Web UI
+# 2. Build local Web UI (only needed when changing frontend code)
 cd web && npm install && npm run build && cd ..
 
 # 3. Launch RoboDesk (includes a starter ALOHA demo workspace on first run)
-.venv/bin/robodesk --port 8420
+uv run robodesk --port 8420
 ```
 
 Open **http://127.0.0.1:8420** in your browser.
@@ -35,5 +34,5 @@ For hot-reload frontend development, run `./scripts/dev.sh`.
 ## Tests
 
 ```bash
-.venv/bin/pytest -q
+uv run pytest -q
 ```
