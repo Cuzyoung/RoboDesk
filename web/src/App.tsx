@@ -56,6 +56,7 @@ export default function App() {
   const [externalPrompt, setExternalPrompt] = useState<{ text: string; seq: number } | null>(null);
   const [memoryMd, setMemoryMd] = useState("");
   const [mapSource, setMapSource] = useState<"project" | "note" | "memory">("project");
+  const [curatorNote, setCuratorNote] = useState<{ at: string; summary: string } | null>(null);
 
   // Draggable pane widths & Ctrl +/- font scale persisted locally
   const [leftW, setLeftW] = useState(() => Number(localStorage.getItem("rd_left_w")) || 280);
@@ -128,8 +129,25 @@ export default function App() {
   }, [searchOpen, searchQ]);
 
   const updateViewport = useCallback((patch: Partial<ViewportContext>) => {
+    if (patch.noteId) setMapSource("note");
     setViewport((prev) => ({ ...prev, ...patch }));
   }, []);
+
+  const pollCurator = useCallback((projId?: string) => {
+    const check = (attempt: number) => {
+      api.curatorStatus().then((st) => {
+        if (st.updated && st.at) {
+          setCuratorNote((prev) => {
+            if (prev?.at === st.at) return prev;
+            refreshAll(projId);
+            return { at: st.at, summary: st.summary };
+          });
+        }
+        if ((st.is_curating || attempt === 0) && attempt < 4) setTimeout(() => check(attempt + 1), 2500);
+      }).catch(() => {});
+    };
+    setTimeout(() => check(0), 2200);
+  }, [refreshAll]);
 
   const quickAsk = useCallback((text: string) => {
     setExternalPrompt((prev) => ({ text, seq: (prev?.seq || 0) + 1 }));
@@ -398,11 +416,18 @@ export default function App() {
           externalPrompt={externalPrompt}
           onSessionChange={setSessionId}
           onUIAction={handleUIAction}
-          onRefreshAll={() => refreshAll(activeProjectId)}
+          onRefreshAll={() => { refreshAll(activeProjectId); pollCurator(activeProjectId); }}
           onOpenSettings={() => setSettingsOpen(true)}
           onOpenMind={() => updateViewport({ view: "mind" })}
         />
       </div>
+
+      {curatorNote && (
+        <div className="fixed bottom-4 right-5 z-40 flex items-center gap-2 rounded-xl border border-sky-500/40 bg-zinc-900/95 px-3.5 py-2 text-xs text-sky-200 shadow-xl">
+          <span>✨ 后台整理助手：{curatorNote.summary}</span>
+          <button onClick={() => setCuratorNote(null)} className="text-zinc-400 hover:text-white"><X className="h-3.5 w-3.5" /></button>
+        </div>
+      )}
 
       {searchOpen && (
         <div className="fixed inset-0 z-50 flex items-start justify-center bg-black/65 pt-20">

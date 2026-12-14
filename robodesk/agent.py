@@ -12,7 +12,7 @@ from typing import Any, AsyncIterator
 
 import httpx
 
-from .config import AppConfig, WorkspacePaths, is_within_framework, resolve_local_uri, use_proxy_for_url
+from .config import AppConfig, WorkspacePaths, is_within_framework, load_prompt, resolve_local_uri, use_proxy_for_url
 from .data_engine import load_dataset_card
 from .db import Database, new_id
 from .doc_code import extract_code_outline, extract_pdf_pages, read_repo_file, search_repo
@@ -81,12 +81,9 @@ class RoboticsAgent:
         )
         mem = self.memory.read_memory()[:2400]
         vp_json = json.dumps(viewport or {}, ensure_ascii=False)
+        base_prompt = load_prompt("robotics_agent", "You are RoboDesk, a deeply technical Embodied AI & Robotics research assistant.")
         return (
-            "You are RoboDesk, a deeply technical Embodied AI & Robotics research assistant.\n"
-            "You help researchers organize & diagnose robot datasets, analyze trajectories with reproducible Python, "
-            "read robotics codebases, dissect papers, and brainstorm research ideas.\n"
-            "Always stay grounded in physical robotics semantics (action space, coordinate frames, control Hz, embodiment).\n"
-            "Use tools when inspecting workspace assets or running analysis, and emit `trigger_ui_action` when helpful.\n\n"
+            f"{base_prompt}\n\n"
             f"## Active UI Viewport Context\n```json\n{vp_json}\n```\n\n"
             f"## Durable Research Memory\n{mem}\n\n"
             f"## Loaded Domain Skills\n{skills_block or 'None'}\n"
@@ -285,11 +282,6 @@ class RoboticsAgent:
                 f"## Active Project Working Directory\n{proj_cwd} (project_id={proj_id or 'none'})\n\n"
                 + (f"## Project AGENTS.md\n{agents_md}\n\n" if agents_md else "")
                 + f"## Registered RoboDesk Assets\n{asset_lines or '(none yet)'}\n\n"
-                "## Protocol & Safety Rules\n"
-                "- Use the native `robodesk` MCP tools (`robodesk_register_asset`, `robodesk_create_note`, `robodesk_recall_memory`, `robodesk_audit_dataset`, `robodesk_ui_action`) to organize the user's Desk.\n"
-                "- For mindmaps, write clean Markdown headings (#/##/###) and bullets (-) via `robodesk_create_note` with `open_as_mindmap: true`.\n"
-                "- NEVER modify RoboDesk's own framework source code.\n"
-                "- Respond in concise, helpful Chinese (keeping robotics terms in English).\n\n"
                 f"## User Message\n{user_message}"
             )
             cmd = [
@@ -434,6 +426,9 @@ class RoboticsAgent:
             ui_actions=ui_actions,
             memory_hits=memory_hits,
         )
+        sess_info = self.db.get_session(session_id) or {}
+        proj_id = sess_info.get("project_id") or viewport.get("projectId")
+        asyncio.create_task(self.memory.curate_after_turn(cfg, proj_id, user_message, full_text))
         yield {"type": "done", "message": saved, "ui_actions": ui_actions, "memory_hits": memory_hits}
 
     async def _run_local_assistant(

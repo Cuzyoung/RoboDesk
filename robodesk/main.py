@@ -32,92 +32,42 @@ from .workspace import WorkspaceManager
 
 
 class AssetCreateReq(BaseModel):
-    kind: str
-    title: str
-    project_id: str | None = None
-    uri: str | None = None
-    path: str | None = None
-    summary: str = ""
-    tags: list[str] = Field(default_factory=list)
-    meta: dict[str, Any] = Field(default_factory=dict)
-    body: str = ""
-
+    kind: str; title: str; project_id: str | None = None; uri: str | None = None; path: str | None = None
+    summary: str = ""; tags: list[str] = Field(default_factory=list); meta: dict[str, Any] = Field(default_factory=dict); body: str = ""
 
 class AssetUpdateReq(BaseModel):
-    title: str | None = None
-    project_id: str | None = None
-    uri: str | None = None
-    summary: str | None = None
-    tags: list[str] | None = None
-    meta: dict[str, Any] | None = None
-    body: str | None = None
-
+    title: str | None = None; project_id: str | None = None; uri: str | None = None
+    summary: str | None = None; tags: list[str] | None = None; meta: dict[str, Any] | None = None; body: str | None = None
 
 class LinkReq(BaseModel):
-    source_id: str
-    target_id: str
-    relation: str = "relates_to"
-
+    source_id: str; target_id: str; relation: str = "relates_to"
 
 class ChatStreamReq(BaseModel):
-    session_id: str | None = None
-    message: str
-    viewport: dict[str, Any] = Field(default_factory=dict)
-
+    session_id: str | None = None; message: str; viewport: dict[str, Any] = Field(default_factory=dict)
 
 class WorkflowReq(BaseModel):
-    workflow: str
-    target_id: str
-
+    workflow: str; target_id: str
 
 class ConfigUpdateReq(BaseModel):
-    workspace_name: str | None = None
-    research_directions: list[str] | None = None
-    editor_command: str | None = None
-    model: dict[str, Any] | None = None
-    consolidator: dict[str, Any] | None = None
+    workspace_name: str | None = None; research_directions: list[str] | None = None
+    editor_command: str | None = None; model: dict[str, Any] | None = None; consolidator: dict[str, Any] | None = None
 
 
-class ConsolidateApplyReq(BaseModel):
-    items: list[dict[str, Any]]
-    project_id: str | None = None
-
-
-def create_app(
-    workspace_root: Path | str | None = None,
-    seed_demo: bool = True,
-    default_provider: str | None = None,
-) -> FastAPI:
+def create_app(workspace_root: Path | str | None = None, seed_demo: bool = True, default_provider: str | None = None) -> FastAPI:
     paths = WorkspacePaths(workspace_root)
     paths.ensure()
     cfg = load_config(paths)
     if default_provider:
         cfg.model.provider = default_provider  # type: ignore[assignment]
     cfg_box = {"cfg": cfg}
-
-    db = Database(paths.db_path)
-    adapters = create_default_adapter_registry()
-    skills = SkillRegistry(paths.skills_dirs)
-    runner = LocalSubprocessRunner()
+    db, adapters, skills, runner = Database(paths.db_path), create_default_adapter_registry(), SkillRegistry(paths.skills_dirs), LocalSubprocessRunner()
     memory = MemoryService(paths, db)
     workflows = WorkflowEngine(paths, db, adapters)
     workspace = WorkspaceManager(paths, db, adapters, memory)
     if seed_demo:
         workspace.seed_demo_if_empty()
-
     mcp = RoboDeskMCPServer(db, workspace, memory, workflows)
-    agent = RoboticsAgent(
-        paths=paths,
-        db=db,
-        adapters=adapters,
-        skills=skills,
-        runner=runner,
-        memory=memory,
-        workflows=workflows,
-        get_config=lambda: cfg_box["cfg"],
-        workspace=workspace,
-        mcp_server=mcp,
-    )
+    agent = RoboticsAgent(paths, db, adapters, skills, runner, memory, workflows, lambda: cfg_box["cfg"], workspace=workspace, mcp_server=mcp)
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
@@ -141,30 +91,16 @@ def create_app(
             task.cancel()
 
     app = FastAPI(title="RoboDesk Core", version="0.1.0", lifespan=lifespan)
-    app.add_middleware(
-        CORSMiddleware,
-        allow_origins=["*"],
-        allow_methods=["*"],
-        allow_headers=["*"],
-    )
+    app.add_middleware(CORSMiddleware, allow_origins=["*"], allow_methods=["*"], allow_headers=["*"])
 
     @app.post("/mcp")
     async def mcp_endpoint(request: Request):
-        payload = await request.json()
-        res = mcp.handle_rpc(payload)
+        res = mcp.handle_rpc(await request.json())
         return Response(status_code=204) if res is None else res
 
     @app.get("/api/health")
     def health() -> dict[str, Any]:
-        return {
-            "status": "ok",
-            "version": "0.1.0",
-            "workspace_root": str(paths.root),
-            "cache_dir": str(paths.cache_dir),
-            "mcp_endpoint": "/mcp",
-            "adapters": adapters.list_names(),
-            "skills_count": len(skills.list_skills()),
-        }
+        return {"status": "ok", "version": "0.1.0", "workspace_root": str(paths.root), "cache_dir": str(paths.cache_dir), "mcp_endpoint": "/mcp", "adapters": adapters.list_names(), "skills_count": len(skills.list_skills())}
 
     @app.get("/api/fs/browse")
     def browse_fs(path: str | None = None, mode: str = "dir") -> dict[str, Any]:
@@ -172,16 +108,7 @@ def create_app(
         target = Path(path).expanduser().resolve() if path else Path.home().resolve()
         if not target.exists() or not target.is_dir():
             target = Path.home().resolve()
-        shortcuts = []
-        for label, p in [
-            ("Home", Path.home()),
-            ("Workspace", paths.root),
-            ("Desktop", Path.home() / "Desktop"),
-            ("Downloads", Path.home() / "Downloads"),
-            ("Documents", Path.home() / "Documents"),
-        ]:
-            if p.exists() and p.is_dir():
-                shortcuts.append({"label": label, "path": str(p.resolve())})
+        shortcuts = [{"label": lbl, "path": str(p.resolve())} for lbl, p in [("Home", Path.home()), ("Workspace", paths.root), ("Desktop", Path.home() / "Desktop"), ("Downloads", Path.home() / "Downloads"), ("Documents", Path.home() / "Documents")] if p.exists() and p.is_dir()]
         dirs, files = [], []
         try:
             for item in sorted(target.iterdir(), key=lambda x: x.name.lower()):
@@ -190,38 +117,20 @@ def create_app(
                 if item.is_dir():
                     hints: list[str] = []
                     try:
-                        sub_names = [c.name.lower() for c in list(item.iterdir())[:40]]
-                        if ".git" in sub_names or (item / ".git").exists():
-                            hints.append("git")
-                        if any(n.endswith((".h5", ".hdf5")) for n in sub_names):
-                            hints.append("hdf5")
-                        if any(n.endswith((".mp4", ".webm", ".mov", ".avi")) for n in sub_names):
-                            hints.append("video")
-                        if any(n.endswith((".csv", ".npz", ".npy", ".parquet", ".mcap", ".pkl")) for n in sub_names):
-                            hints.append("data")
-                        if any(n.endswith(".pdf") for n in sub_names):
-                            hints.append("pdf")
+                        sub = [c.name.lower() for c in list(item.iterdir())[:40]]
+                        if ".git" in sub or (item / ".git").exists(): hints.append("git")
+                        if any(n.endswith((".h5", ".hdf5")) for n in sub): hints.append("hdf5")
+                        if any(n.endswith((".mp4", ".webm", ".mov", ".avi")) for n in sub): hints.append("video")
+                        if any(n.endswith((".csv", ".npz", ".npy", ".parquet", ".mcap", ".pkl")) for n in sub): hints.append("data")
+                        if any(n.endswith(".pdf") for n in sub): hints.append("pdf")
                     except OSError:
                         pass
                     dirs.append({"name": item.name, "path": str(item), "hints": hints})
                 elif mode == "file" or item.suffix.lower() in (".pdf", ".md", ".h5", ".hdf5", ".mp4", ".csv", ".npz"):
-                    files.append(
-                        {
-                            "name": item.name,
-                            "path": str(item),
-                            "ext": item.suffix.lower(),
-                            "size_kb": round(item.stat().st_size / 1024, 1),
-                        }
-                    )
+                    files.append({"name": item.name, "path": str(item), "ext": item.suffix.lower(), "size_kb": round(item.stat().st_size / 1024, 1)})
         except PermissionError:
             pass
-        return {
-            "current": str(target),
-            "parent": str(target.parent) if target.parent != target else None,
-            "shortcuts": shortcuts,
-            "dirs": dirs[:200],
-            "files": files[:150],
-        }
+        return {"current": str(target), "parent": str(target.parent) if target.parent != target else None, "shortcuts": shortcuts, "dirs": dirs[:200], "files": files[:150]}
 
     @app.get("/api/config")
     def get_config() -> dict[str, Any]:
@@ -230,28 +139,17 @@ def create_app(
     @app.put("/api/config")
     def update_config(req: ConfigUpdateReq) -> dict[str, Any]:
         cur: AppConfig = cfg_box["cfg"]
-        if req.workspace_name is not None:
-            cur.workspace_name = req.workspace_name
-        if req.research_directions is not None:
-            cur.research_directions = req.research_directions
-        if req.editor_command is not None:
-            cur.editor_command = req.editor_command
-        if req.model is not None:
-            m = cur.model.model_dump()
-            for k, v in req.model.items():
-                if k == "api_key" and not v:
-                    continue
-                if k in m:
-                    m[k] = v
-            cur.model = cur.model.model_validate(m)
-        if req.consolidator is not None:
-            c = cur.consolidator.model_dump()
-            for k, v in req.consolidator.items():
-                if k == "api_key" and not v:
-                    continue
-                if k in c:
-                    c[k] = v
-            cur.consolidator = cur.consolidator.model_validate(c)
+        if req.workspace_name is not None: cur.workspace_name = req.workspace_name
+        if req.research_directions is not None: cur.research_directions = req.research_directions
+        if req.editor_command is not None: cur.editor_command = req.editor_command
+        for attr, patch in (("model", req.model), ("consolidator", req.consolidator)):
+            if patch is not None:
+                obj = getattr(cur, attr)
+                merged = obj.model_dump()
+                for k, v in patch.items():
+                    if not (k == "api_key" and not v) and k in merged:
+                        merged[k] = v
+                setattr(cur, attr, obj.model_validate(merged))
         cfg_box["cfg"] = save_config(paths, cur)
         return public_config_dict(cfg_box["cfg"])
 
@@ -533,6 +431,10 @@ def create_app(
             return memory.import_pack_zip(raw)
         except Exception as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+    @app.get("/api/curator/status")
+    def curator_status() -> dict[str, Any]:
+        return memory.curator_status()
 
     @app.get("/api/skills")
     def list_skills() -> dict[str, Any]:

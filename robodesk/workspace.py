@@ -21,113 +21,53 @@ from .memory import MemoryService
 def _make_camera_svg(title: str, subtitle: str, accent: str, gripper_closed: bool) -> str:
     jaw = 12 if gripper_closed else 30
     return (
-        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 270">'
-        f'<rect width="480" height="270" fill="#0d1117"/>'
-        f'<g stroke="#1f2937" stroke-width="1">'
-        f'<line x1="0" y1="185" x2="480" y2="185"/>'
-        f'<line x1="120" y1="185" x2="40" y2="270"/>'
-        f'<line x1="240" y1="185" x2="240" y2="270"/>'
-        f'<line x1="360" y1="185" x2="440" y2="270"/>'
-        f"</g>"
-        f'<rect x="208" y="164" width="64" height="36" rx="4" fill="#1e293b" stroke="#475569"/>'
-        f'<rect x="232" y="138" width="16" height="36" rx="3" fill="{accent}"/>'
+        f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 480 270"><rect width="480" height="270" fill="#0d1117"/>'
+        f'<g stroke="#1f2937"><line x1="0" y1="185" x2="480" y2="185"/><line x1="120" y1="185" x2="40" y2="270"/><line x1="240" y1="185" x2="240" y2="270"/><line x1="360" y1="185" x2="440" y2="270"/></g>'
+        f'<rect x="208" y="164" width="64" height="36" rx="4" fill="#1e293b" stroke="#475569"/><rect x="232" y="138" width="16" height="36" rx="3" fill="{accent}"/>'
         f'<line x1="240" y1="44" x2="240" y2="112" stroke="#94a3b8" stroke-width="10" stroke-linecap="round"/>'
-        f'<rect x="{240 - jaw - 8}" y="110" width="8" height="28" rx="2" fill="#e2e8f0"/>'
-        f'<rect x="{240 + jaw}" y="110" width="8" height="28" rx="2" fill="#e2e8f0"/>'
+        f'<rect x="{240 - jaw - 8}" y="110" width="8" height="28" rx="2" fill="#e2e8f0"/><rect x="{240 + jaw}" y="110" width="8" height="28" rx="2" fill="#e2e8f0"/>'
         f'<text x="16" y="26" fill="#e2e8f0" font-family="monospace" font-size="13">{title}</text>'
-        f'<text x="16" y="44" fill="#94a3b8" font-family="monospace" font-size="11">{subtitle}</text>'
-        f"</svg>"
+        f'<text x="16" y="44" fill="#94a3b8" font-family="monospace" font-size="11">{subtitle}</text></svg>'
     )
 
 
 class WorkspaceManager:
     """High-level coordinator for registering local assets and seeding a starter robotics demo."""
 
-    def __init__(
-        self,
-        paths: WorkspacePaths,
-        db: Database,
-        adapters: DataAdapterRegistry,
-        memory: MemoryService,
-    ) -> None:
-        self.paths = paths
-        self.db = db
-        self.adapters = adapters
-        self.memory = memory
+    def __init__(self, paths: WorkspacePaths, db: Database, adapters: DataAdapterRegistry, memory: MemoryService) -> None:
+        self.paths, self.db, self.adapters, self.memory = paths, db, adapters, memory
 
-    def register_dataset(
-        self, path_str: str, title: str | None = None, project_id: str | None = None
-    ) -> dict[str, Any]:
+    def register_dataset(self, path_str: str, title: str | None = None, project_id: str | None = None) -> dict[str, Any]:
         path = Path(path_str).expanduser().resolve()
         if not path.exists():
             raise FileNotFoundError(f"Dataset path not found: {path}")
         adapter = self.adapters.resolve(path)
         info = adapter.inspect(path) if adapter else {"adapter": "unrecognized", "episode_count": 0}
-        asset = self.db.create_asset(
-            "dataset",
-            title or path.name,
-            project_id=project_id,
-            uri=to_local_uri(path),
-            summary=f"{info.get('episode_count', 0)} episodes · {info.get('adapter', 'dir')} · {info.get('estimated_fps', 0)} Hz",
-            tags=[info.get("adapter", "dataset"), "robotics"],
-            meta={"inspect": info},
-        )
+        asset = self.db.create_asset("dataset", title or path.name, project_id=project_id, uri=to_local_uri(path), summary=f"{info.get('episode_count', 0)} episodes · {info.get('adapter', 'dir')} · {info.get('estimated_fps', 0)} Hz", tags=[info.get("adapter", "dataset"), "robotics"], meta={"inspect": info})
         card = load_dataset_card(self.paths.cards_dir, asset["id"], path)
-        asset = self.db.update_asset(asset["id"], meta={"inspect": info, "card": card}) or asset
-        return asset
+        return self.db.update_asset(asset["id"], meta={"inspect": info, "card": card}) or asset
 
-    def register_paper(
-        self,
-        title: str,
-        path_str: str | None = None,
-        project_id: str | None = None,
-        summary: str = "",
-        card: dict[str, Any] | None = None,
-        body: str = "",
-    ) -> dict[str, Any]:
+    def register_paper(self, title: str, path_str: str | None = None, project_id: str | None = None, summary: str = "", card: dict[str, Any] | None = None, body: str = "") -> dict[str, Any]:
         uri = None
-        pages: list[dict[str, Any]] = []
         if path_str:
             p = Path(path_str).expanduser().resolve()
             if not p.exists():
                 raise FileNotFoundError(f"Paper file not found: {p}")
             uri = to_local_uri(p)
-        asset = self.db.create_asset(
-            "paper",
-            title,
-            project_id=project_id,
-            uri=uri,
-            summary=summary,
-            tags=["paper", "robotics"],
-            meta={"card": card or default_paper_card(), "page_count": 0},
-            body=body,
-        )
+        asset = self.db.create_asset("paper", title, project_id=project_id, uri=uri, summary=summary, tags=["paper", "robotics"], meta={"card": card or default_paper_card(), "page_count": 0}, body=body)
         if path_str:
             p = Path(path_str).expanduser().resolve()
-            cache = self.paths.cache_dir / "papers" / f"{asset['id']}.json"
-            pages = extract_pdf_pages(p, cache)
-            full_text = "\n\n".join(pg["text"] for pg in pages)[:40000]
-            meta = dict(asset["meta"])
-            meta["page_count"] = len(pages)
-            asset = self.db.update_asset(asset["id"], meta=meta, body=full_text or body) or asset
+            pages = extract_pdf_pages(p, self.paths.cache_dir / "papers" / f"{asset['id']}.json")
+            meta = {**asset["meta"], "page_count": len(pages)}
+            asset = self.db.update_asset(asset["id"], meta=meta, body="\n\n".join(pg["text"] for pg in pages)[:40000] or body) or asset
         return asset
 
-    def register_repo(
-        self, path_str: str, title: str | None = None, project_id: str | None = None
-    ) -> dict[str, Any]:
+    def register_repo(self, path_str: str, title: str | None = None, project_id: str | None = None) -> dict[str, Any]:
         path = Path(path_str).expanduser().resolve()
         if not path.exists() or not path.is_dir():
             raise FileNotFoundError(f"Repo directory not found: {path}")
         outline = extract_code_outline(path)
-        return self.db.create_asset(
-            "repo",
-            title or path.name,
-            project_id=project_id,
-            uri=to_local_uri(path),
-            summary=f"{outline['file_count']} files · entrypoints: {', '.join(outline['entrypoints'][:3]) or 'n/a'}",
-            tags=["repo", "code"],
-            meta={"outline": outline},
-        )
+        return self.db.create_asset("repo", title or path.name, project_id=project_id, uri=to_local_uri(path), summary=f"{outline['file_count']} files · entrypoints: {', '.join(outline['entrypoints'][:3]) or 'n/a'}", tags=["repo", "code"], meta={"outline": outline})
 
     def seed_demo_if_empty(self) -> bool:
         """Create a tiny realistic robotics demo workspace when DB has zero assets."""

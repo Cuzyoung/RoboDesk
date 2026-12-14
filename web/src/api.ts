@@ -136,6 +136,9 @@ export const api = {
       body: JSON.stringify({ rating, note }),
     }),
 
+  curatorStatus: () =>
+    req<{ is_curating: boolean; at: string; updated: boolean; summary: string; mounted: string[]; mindmap_id: string | null }>("/api/curator/status"),
+
   async streamChat(
     sessionId: string | undefined,
     message: string,

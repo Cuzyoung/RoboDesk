@@ -145,10 +145,10 @@ export function Sidebar({
             <Folder className="h-3.5 w-3.5 text-sky-400" /> 本项目关联目录与资料
           </div>
           <div className="space-y-3">
-            <FolderGroup title="轨迹目录" icon={Database} items={byKind("dataset")} activeId={viewport.view === "data" ? viewport.datasetId : undefined} onAdd={() => onOpenCreate("dataset")} onSelect={(a) => onNavigate({ view: "data", datasetId: a.id })} onDelete={onDeleteAsset} />
-            <FolderGroup title="代码目录" icon={Code2} items={byKind("repo")} activeId={viewport.view === "code" ? viewport.repoId : undefined} onAdd={() => onOpenCreate("repo")} onSelect={(a) => onNavigate({ view: "code", repoId: a.id })} onDelete={onDeleteAsset} />
-            <FolderGroup title="论文" icon={FileText} items={byKind("paper")} activeId={viewport.view === "papers" ? viewport.paperId : undefined} onAdd={() => onOpenCreate("paper")} onSelect={(a) => onNavigate({ view: "papers", paperId: a.id })} onDelete={onDeleteAsset} />
-            <FolderGroup title="笔记 / 导图" icon={Brain} items={byKind("note")} activeId={viewport.view === "mind" || viewport.view === "mindmap" ? viewport.noteId : undefined} onAdd={() => onOpenCreate("note")} onSelect={(a) => onNavigate({ view: "mindmap", noteId: a.id })} onDelete={onDeleteAsset} />
+            <FolderGroup title="轨迹目录" icon={Database} items={byKind("dataset")} activeId={viewport.view === "data" ? viewport.datasetId : undefined} onHeaderClick={() => onNavigate({ view: "data" })} onAdd={() => onOpenCreate("dataset")} onSelect={(a) => onNavigate({ view: "data", datasetId: a.id, episodeId: undefined })} onDelete={onDeleteAsset} />
+            <FolderGroup title="代码目录" icon={Code2} items={byKind("repo")} activeId={viewport.view === "code" ? viewport.repoId : undefined} onHeaderClick={() => onNavigate({ view: "code" })} onAdd={() => onOpenCreate("repo")} onSelect={(a) => onNavigate({ view: "code", repoId: a.id, filePath: undefined, line: undefined })} onDelete={onDeleteAsset} />
+            <FolderGroup title="论文" icon={FileText} items={byKind("paper")} activeId={viewport.view === "papers" ? viewport.paperId : undefined} onHeaderClick={() => onNavigate({ view: "papers" })} onAdd={() => onOpenCreate("paper")} onSelect={(a) => onNavigate({ view: "papers", paperId: a.id })} onDelete={onDeleteAsset} />
+            <FolderGroup title="笔记 / 导图" icon={Brain} items={byKind("note")} activeId={viewport.view === "mind" || viewport.view === "mindmap" ? viewport.noteId : undefined} onHeaderClick={() => onNavigate({ view: "mindmap" })} onAdd={() => onOpenCreate("note")} onSelect={(a) => onNavigate({ view: "mindmap", noteId: a.id })} onDelete={onDeleteAsset} />
             {byKind("artifact").length > 0 && (
               <FolderGroup title="分析产物" icon={Sparkles} items={byKind("artifact")} onSelect={onOpenArtifact} onDelete={onDeleteAsset} />
             )}
@@ -173,17 +173,21 @@ export function Sidebar({
 }
 
 function FolderGroup({
-  title, icon: Icon, items, activeId, onAdd, onSelect, onDelete,
+  title, icon: Icon, items, activeId, onHeaderClick, onAdd, onSelect, onDelete,
 }: {
   title: string; icon: any; items: Asset[]; activeId?: string;
-  onAdd?: () => void; onSelect: (a: Asset) => void; onDelete: (a: Asset) => void;
+  onHeaderClick?: () => void; onAdd?: () => void; onSelect: (a: Asset) => void; onDelete: (a: Asset) => void;
 }) {
   return (
     <div>
       <div className="mb-1 flex items-center justify-between px-1">
-        <span className="inline-flex items-center gap-1.5 text-xs font-medium text-zinc-400">
+        <button
+          type="button"
+          onClick={onHeaderClick}
+          className="inline-flex items-center gap-1.5 text-xs font-medium text-zinc-400 hover:text-sky-300"
+        >
           <Icon className="h-3.5 w-3.5" /> {title} ({items.length})
-        </span>
+        </button>
         {onAdd && (
           <button onClick={onAdd} className="inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 text-xs text-sky-400 hover:bg-zinc-800">
             <Plus className="h-3.5 w-3.5" /> 挂载
@@ -193,7 +197,7 @@ function FolderGroup({
       <div className="space-y-0.5">
         {items.slice(0, 8).map((a) => (
           <div key={a.id} className={`group flex items-center justify-between rounded-lg px-2 py-1 ${activeId === a.id ? "bg-zinc-800 text-white" : "text-zinc-300 hover:bg-zinc-900"}`}>
-            <button onClick={() => onSelect(a)} className="min-w-0 flex-1 truncate text-left text-sm">
+            <button onClick={() => onSelect(a)} title={a.uri?.replace("local://", "") || a.title} className="min-w-0 flex-1 truncate text-left text-sm">
               {a.title}
             </button>
             <button onClick={() => onDelete(a)} title="移出桌面（不删电脑原文件）" className="ml-1 rounded p-1 text-zinc-500 opacity-40 hover:text-rose-400 group-hover:opacity-100">

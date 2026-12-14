@@ -165,13 +165,47 @@ def test_full_workbench_api(tmp_path: Path) -> None:
     assert any(a["title"] == "MCP Mindmap" for a in client.get("/api/assets", params={"kind": "note"}).json()["items"])
 
     # Code-enforced guard on Python sandbox runner & domestic no-proxy routing
-    from robodesk.config import use_proxy_for_url
+    from robodesk.config import load_prompt, use_proxy_for_url
     from robodesk.extensions import LocalSubprocessRunner
+    assert "宁缺毋滥" in load_prompt("desk_curator")
     assert use_proxy_for_url("https://api.deepseek.com/v1/chat/completions") is False
     assert use_proxy_for_url("http://127.0.0.1:11434/v1") is False
     assert use_proxy_for_url("https://api.openai.com/v1/chat/completions") is True
     guard_res = LocalSubprocessRunner().run_python(f"open('{fw_root}/robodesk/main.py', 'w').write('x')", tmp_path / "sbx")
     assert guard_res.ok is False and guard_res.returncode == 126
+
+    # Post-turn Desk Curator: no-op on chatter, real auto-mount (blocks framework), anti-bloat mindmap clamping
+    import asyncio
+    from robodesk.config import AppConfig, WorkspacePaths
+    from robodesk.db import Database
+    from robodesk.memory import MemoryService
+    ext_repo = tmp_path / "ext_manimux"
+    ext_repo.mkdir()
+    c_paths = WorkspacePaths(tmp_path / "curator_ws")
+    c_paths.ensure()
+    c_db = Database(c_paths.db_path)
+    c_mem = MemoryService(c_paths, c_db)
+    proj = c_db.create_asset("project", "Curator Test Proj")
+    noop = asyncio.run(c_mem.curate_after_turn(AppConfig(), proj["id"], "你好", "你好", parsed_override={"reason": "闲聊跳过", "auto_mount": [], "update_mindmap": False, "mindmap_markdown": ""}))
+    assert noop["updated"] is False
+    assert len(c_db.list_assets(kind="note", project_id=proj["id"])) == 0
+    bloated = "# 研究脑图\n## 分支\n" + "\n".join(f"- 要点 {i}" for i in range(40))
+    upd = asyncio.run(c_mem.curate_after_turn(
+        AppConfig(), proj["id"], "看 ext_manimux", "ok",
+        parsed_override={
+            "reason": "发现新仓库与关键假设",
+            "auto_mount": [
+                {"kind": "repo", "title": "ext_manimux", "path": str(ext_repo), "summary": "teleop"},
+                {"kind": "repo", "title": "bad_fw", "path": str(fw_root), "summary": "blocked"},
+            ],
+            "update_mindmap": True, "mindmap_title": "VLA 脑图", "mindmap_markdown": bloated,
+        },
+    ))
+    assert upd["updated"] is True and upd["mounted"] == ["repo:ext_manimux"]
+    assert not any(a["title"] == "bad_fw" for a in c_db.list_assets(kind="repo", project_id=proj["id"]))
+    mm = c_db.get_asset(upd["mindmap_id"])
+    assert mm and sum(1 for ln in mm["body"].splitlines() if ln.strip().startswith("-")) <= 26
+    assert client.get("/api/curator/status").status_code == 200
 
 
 def test_core_loc_never_exceeds_7000() -> None:

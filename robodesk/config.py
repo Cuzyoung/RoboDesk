@@ -87,6 +87,12 @@ def is_within_framework(path: Path | str | None) -> bool:
         return False
 
 
+def load_prompt(name: str, default: str = "") -> str:
+    """Load an external prompt template from prompts/<name>.md (outside core code LOC)."""
+    p = FRAMEWORK_ROOT / "prompts" / f"{name}.md"
+    return p.read_text(encoding="utf-8").strip() if p.is_file() else default
+
+
 class WorkspacePaths:
     """Self-contained layout storing runtime state in `<RoboDesk>/.robodesk/` (gitignored)."""
 

@@ -19,10 +19,13 @@ export function CodeView({ repos, viewport, onUpdateViewport, onRefreshAssets }:
   const [searchQ, setSearchQ] = useState("");
   const [matches, setMatches] = useState<Array<{ path: string; line: number; text: string }>>([]);
   const [fileData, setFileData] = useState<any>(null);
+  const [loadErr, setLoadErr] = useState<string>("");
   const [mapping, setMapping] = useState(false);
 
   useEffect(() => {
     if (!activeRepoId) return;
+    setLoadErr("");
+    setFileData(null);
     api.repoTree(activeRepoId).then((res) => {
       setFiles(res.files);
       const nextFile =
@@ -30,18 +33,18 @@ export function CodeView({ repos, viewport, onUpdateViewport, onRefreshAssets }:
           ? viewport.filePath
           : res.files[0]?.path;
       onUpdateViewport({ repoId: activeRepoId, filePath: nextFile });
-    });
+    }).catch((e) => { setFiles([]); setLoadErr(String(e)); });
   }, [activeRepoId]);
 
   useEffect(() => {
     if (!activeRepoId || !viewport.filePath) return;
-    api.repoFile(activeRepoId, viewport.filePath, 1, 500).then(setFileData);
+    api.repoFile(activeRepoId, viewport.filePath, 1, 500).then(setFileData).catch((e) => setLoadErr(String(e)));
   }, [activeRepoId, viewport.filePath]);
 
   if (!activeRepoId) {
     return (
       <div className="flex h-full items-center justify-center text-base text-zinc-400">
-        还没有关联本地代码仓库。点击左侧「代码仓库 → + 导入」选择目录。
+        还没有关联本地代码目录。点击左侧「代码目录 → + 挂载」选择，或在对话中直接让 Codex 分析你的代码路径（整理助手会自动挂载）。
       </div>
     );
   }
@@ -103,6 +106,7 @@ export function CodeView({ repos, viewport, onUpdateViewport, onRefreshAssets }:
       </div>
 
       <div className="flex flex-1 overflow-hidden">
+        {loadErr && <div className="p-4 text-sm text-rose-300">目录加载失败：{loadErr}</div>}
         <div className="flex w-72 shrink-0 flex-col border-r border-zinc-800">
           <form
             onSubmit={async (e) => {

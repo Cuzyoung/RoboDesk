@@ -14,7 +14,7 @@ from typing import Any
 import httpx
 import yaml
 
-from .config import AppConfig, WorkspacePaths, use_proxy_for_url
+from .config import AppConfig, WorkspacePaths, is_within_framework, load_prompt, resolve_local_uri, use_proxy_for_url
 from .db import Database, new_id, utc_now
 
 LINK_PATTERN = re.compile(r"@([a-z]{3}_[0-9a-f]{6,12})")
@@ -76,7 +76,20 @@ class MemoryService:
         self.manifest_file = self.pack_dir / "manifest.yaml"
         self.last_activity_ts = time.time()
         self.is_consolidating = False
+        self.is_curating = False
+        self.last_curator_event: dict[str, Any] = {"at": "", "updated": False, "summary": "", "mounted": [], "mindmap_id": None}
         self._ensure_pack()
+
+    async def _call_cheap_json(self, cfg: AppConfig, prompt: str, timeout: float = 45.0) -> dict[str, Any]:
+        cc = cfg.consolidator
+        headers = {"content-type": "application/json", **({"authorization": f"Bearer {cc.api_key}"} if cc.api_key else {})}
+        endpoint = f"{cc.base_url.rstrip('/')}/chat/completions"
+        async with httpx.AsyncClient(timeout=timeout, trust_env=use_proxy_for_url(endpoint)) as client:
+            r = await client.post(endpoint, headers=headers, json={"model": cc.model, "temperature": 0.1, "messages": [{"role": "user", "content": prompt}]})
+            r.raise_for_status()
+            raw = (((r.json().get("choices") or [{}])[0]).get("message") or {}).get("content") or ""
+        m = re.search(r"\{[\s\S]*\}", raw)
+        return json.loads(m.group(0)) if m else {}
 
     def touch_activity(self) -> None:
         self.last_activity_ts = time.time()
@@ -263,28 +276,9 @@ class MemoryService:
 
                 transcript = "\n".join(_fmt(m) for m in msgs[-60:])
                 exist_brief = "\n".join(f"- ({e['domain']}) {e['title']}" for e in existing[:40])
-                prompt = (
-                    "你是具身智能科研记忆整理助手。请阅读以下今天未整理的对话，提取值得长期记住的个人科研先验、硬件/数据/训练习惯、以及遇到并解决过的坑。\n"
-                    "重要评分原则：\n"
-                    "- 高分回答(4-5★)：视为正样本，优先提炼其中有价值的结论、分析方式与领域先验；\n"
-                    "- 低分回答(1-2★)：视为负样本，严禁把低分回答里的错误结论当正确知识保存！相反，必须结合用户的纠偏说明，提炼成 profile（回答约束/偏好）或 pitfall（以后绝不能再犯的避坑规则）；\n"
-                    "- 剥离本机绝对路径以支持跨机迁移，避免和已有条目重复。只输出严格 JSON：\n"
-                    '{"summary": "一句话总结今天沉淀", "operations": [{"domain": "pitfall|hardware_robot|data_pipeline|vla_training|sim_real|papers_ideas|profile", "title": "简短标题", "triggers": ["关键词1", "关键词2"], "content": "具体先验/现象", "fix": "若为踩坑或差评纠偏则写正确做法，否则空字符串"}]}\n\n'
-                    f"## 已有记忆\n{exist_brief or '(无)'}\n\n## 今日对话\n{transcript}"
-                )
-                headers = {"content-type": "application/json", **({"authorization": f"Bearer {cc.api_key}"} if cc.api_key else {})}
-                endpoint = f"{cc.base_url.rstrip('/')}/chat/completions"
-                async with httpx.AsyncClient(timeout=90.0, trust_env=use_proxy_for_url(endpoint)) as client:
-                    r = await client.post(
-                        endpoint,
-                        headers=headers,
-                        json={"model": cc.model, "temperature": 0.1, "messages": [{"role": "user", "content": prompt}]},
-                    )
-                    r.raise_for_status()
-                    raw = (((r.json().get("choices") or [{}])[0]).get("message") or {}).get("content") or ""
-                m = re.search(r"\{[\s\S]*\}", raw)
-                if m:
-                    parsed = json.loads(m.group(0))
+                prompt = f"{load_prompt('sleep_consolidator')}\n\n## 已有记忆\n{exist_brief or '(无)'}\n\n## 今日对话\n{transcript}"
+                parsed = await self._call_cheap_json(cfg, prompt, timeout=90.0)
+                if parsed:
                     summary = str(parsed.get("summary") or "")
                     ops = list(parsed.get("operations") or [])
             else:
@@ -369,3 +363,76 @@ class MemoryService:
             if target_id != note["id"] and self.db.get_asset(target_id):
                 self.db.add_link(note["id"], target_id, relation="references")
         return refs
+
+    def curator_status(self) -> dict[str, Any]:
+        return {"is_curating": self.is_curating, **self.last_curator_event}
+
+    async def curate_after_turn(
+        self, cfg: AppConfig, project_id: str | None, user_msg: str, assistant_msg: str,
+        parsed_override: dict[str, Any] | None = None,
+    ) -> dict[str, Any]:
+        """Cheap post-turn Desk Curator (DeepSeek): auto-mounts real paths & selectively refines concise Mind Map."""
+        cc = cfg.consolidator
+        can_call = bool(cc.api_key or "127.0.0.1" in cc.base_url or "localhost" in cc.base_url)
+        if parsed_override is None and (not cc.enabled or not can_call):
+            return {"updated": False, "reason": "disabled"}
+        self.is_curating = True
+        try:
+            assets = self.db.list_assets(project_id=project_id, limit=60) if project_id else self.db.list_assets(limit=60)
+            existing_paths = {str(resolve_local_uri(a.get("uri")).resolve()) for a in assets if a.get("uri") and resolve_local_uri(a.get("uri"))}
+            mind_note = next((a for a in assets if a["kind"] == "note" and "auto-mindmap" in (a.get("tags") or [])), None)
+            if parsed_override is not None:
+                parsed = parsed_override
+            else:
+                mounted_list = "\n".join(f"- [{a['kind']}] {a['title']} ({a.get('uri') or ''})" for a in assets if a["kind"] in ("repo", "dataset", "paper"))
+                prompt = (
+                    f"{load_prompt('desk_curator')}\n\n"
+                    f"## 已挂载目录\n{mounted_list or '(无)'}\n\n"
+                    f"## 现有思维导图\n{(mind_note.get('body') if mind_note else '')[:1600] or '(尚无)'}\n\n"
+                    f"## 本轮对话\n[User] {user_msg[:1500]}\n[Assistant] {assistant_msg[:2600]}"
+                )
+                parsed = await self._call_cheap_json(cfg, prompt, timeout=35.0)
+            mounted_titles: list[str] = []
+            for item in (parsed.get("auto_mount") or [])[:4]:
+                kind, raw_path = str(item.get("kind") or ""), str(item.get("path") or "").strip()
+                if kind not in ("repo", "dataset", "paper") or not raw_path:
+                    continue
+                p = Path(raw_path).expanduser()
+                if not p.exists() or is_within_framework(p) or str(p.resolve()) in existing_paths:
+                    continue
+                if kind in ("repo", "dataset") and not p.is_dir():
+                    continue
+                title = str(item.get("title") or p.name)[:60]
+                self.db.create_asset(kind, title, uri=f"local://{p.resolve()}", project_id=project_id, summary=str(item.get("summary") or "")[:160], tags=["auto-mounted"])
+                existing_paths.add(str(p.resolve()))
+                mounted_titles.append(f"{kind}:{title}")
+            mindmap_id: str | None = None
+            if parsed.get("update_mindmap") is True:
+                raw_md = re.sub(r"```[\s\S]*?```", "", str(parsed.get("mindmap_markdown") or "")).strip()
+                kept, bullets = [], 0
+                for ln in (x.rstrip() for x in raw_md.splitlines() if x.strip()):
+                    if ln.lstrip().startswith(("-", "*")):
+                        if bullets >= 26:
+                            continue
+                        bullets += 1
+                    kept.append(ln)
+                    if len(kept) >= 36:
+                        break
+                clean_md = "\n".join(kept).strip()
+                if clean_md and "#" in clean_md:
+                    mtitle = str(parsed.get("mindmap_title") or (mind_note["title"] if mind_note else "项目研究脑图"))[:60]
+                    if mind_note:
+                        saved = self.db.update_asset(mind_note["id"], title=mtitle, body=clean_md, summary=clean_md.splitlines()[0].lstrip("# ")[:120]) or mind_note
+                    else:
+                        saved = self.db.create_asset("note", mtitle, body=clean_md, project_id=project_id, tags=["mindmap", "auto-mindmap"], summary="整理助手自动精炼")
+                    self.sync_note_file_and_links(saved)
+                    mindmap_id = saved["id"]
+            parts = ([f"挂载 {', '.join(mounted_titles)}"] if mounted_titles else []) + (["精炼思维导图"] if mindmap_id else [])
+            ev = {"at": utc_now(), "updated": bool(parts), "summary": " · ".join(parts) or str(parsed.get("reason") or ""), "mounted": mounted_titles, "mindmap_id": mindmap_id}
+            if ev["updated"]:
+                self.last_curator_event = ev
+            return ev
+        except Exception as exc:
+            return {"updated": False, "error": str(exc)}
+        finally:
+            self.is_curating = False
