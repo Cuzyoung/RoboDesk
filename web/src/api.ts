@@ -128,11 +128,14 @@ export const api = {
     }),
 
   listSkills: () => req<{ items: SkillInfo[] }>("/api/skills"),
-  listSessions: () => req<{ items: Array<{ id: string; title: string; updated_at: string }> }>("/api/chat/sessions"),
-  createSession: (title?: string) =>
-    req<{ id: string; title: string }>("/api/chat/sessions", {
+  listSessions: (projectId?: string) =>
+    req<{ items: Array<{ id: string; project_id?: string | null; title: string; updated_at: string }> }>(
+      `/api/chat/sessions${projectId ? `?project_id=${encodeURIComponent(projectId)}` : ""}`
+    ),
+  createSession: (title?: string, project_id?: string) =>
+    req<{ id: string; title: string; project_id?: string | null }>("/api/chat/sessions", {
       method: "POST",
-      body: JSON.stringify({ title }),
+      body: JSON.stringify({ title, project_id }),
     }),
   deleteSession: (sessionId: string) =>
     req<{ deleted: boolean }>(`/api/chat/sessions/${sessionId}`, { method: "DELETE" }),

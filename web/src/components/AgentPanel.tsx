@@ -5,6 +5,7 @@ import type { ChatMessage, MemoryHit, UIAction, ViewportContext } from "../types
 
 interface Props {
   mode: "full" | "side";
+  sideWidth?: number;
   sessionId?: string;
   sessionTitle?: string;
   viewport: ViewportContext;
@@ -200,6 +201,7 @@ function MessageRatingBar({ msg, onRated }: { msg: ChatMessage; onRated: (rating
 
 export function AgentPanel({
   mode,
+  sideWidth = 430,
   sessionId,
   sessionTitle,
   viewport,
@@ -299,8 +301,9 @@ export function AgentPanel({
 
   return (
     <section
+      style={isFull ? undefined : { width: sideWidth }}
       className={`flex h-full flex-col bg-zinc-950 ${
-        isFull ? "min-w-0 flex-1" : "w-[430px] shrink-0 border-l border-zinc-800"
+        isFull ? "min-w-0 flex-1" : "shrink-0"
       }`}
     >
       <div className="flex items-center justify-between gap-2 border-b border-zinc-800 px-5 py-3">

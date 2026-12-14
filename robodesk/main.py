@@ -256,6 +256,18 @@ def create_app(
     @app.post("/api/assets")
     def create_asset(req: AssetCreateReq) -> dict[str, Any]:
         try:
+            if req.kind == "project":
+                uri = req.uri
+                if req.path:
+                    p = Path(req.path).expanduser().resolve()
+                    if not p.exists() or not p.is_dir():
+                        raise FileNotFoundError(f"Project directory not found: {p}")
+                    uri = f"local://{p.as_posix()}"
+                proj = db.create_asset(
+                    "project", req.title, uri=uri, summary=req.summary, tags=req.tags or ["project"], meta=req.meta
+                )
+                db.create_session(f"{req.title} · 对话", project_id=proj["id"])
+                return proj
             if req.kind == "dataset" and req.path:
                 return workspace.register_dataset(req.path, title=req.title, project_id=req.project_id)
             if req.kind == "repo" and req.path:
@@ -524,10 +536,10 @@ def create_app(
         return {"items": [s.to_public_dict() for s in skills.list_skills()]}
 
     @app.get("/api/chat/sessions")
-    def list_sessions() -> dict[str, Any]:
-        items = db.list_sessions()
+    def list_sessions(project_id: str | None = None) -> dict[str, Any]:
+        items = db.list_sessions(project_id=project_id)
         if not items:
-            items = [db.create_session("Research Session")]
+            items = [db.create_session("新科研对话", project_id=project_id)]
         return {"items": items}
 
     @app.post("/api/chat/sessions")

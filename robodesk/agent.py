@@ -295,8 +295,16 @@ class RoboticsAgent:
             for h in memory_hits
         )
 
+        proj_cwd = Path.home()
+        proj_id = viewport.get("projectId") or sess.get("project_id")
+        if proj_id:
+            proj = self.db.get_asset(proj_id)
+            p_dir = resolve_local_uri(proj.get("uri")) if proj else None
+            if p_dir and p_dir.exists() and p_dir.is_dir():
+                proj_cwd = p_dir
+
         if not thread_id:
-            assets = self.db.list_assets(limit=30)
+            assets = self.db.list_assets(project_id=proj_id, limit=30) if proj_id else self.db.list_assets(limit=30)
             asset_lines = "\n".join(
                 f"- [{a['kind']}] {a['title']} (id={a['id']}, uri={a.get('uri') or 'n/a'})"
                 for a in assets
@@ -304,22 +312,24 @@ class RoboticsAgent:
             preamble = (
                 f"{self.assemble_system_prompt(user_message, viewport, cfg)}\n"
                 f"## Recalled Personal Robotics Priors (Matched This Turn)\n{hits_block or '(none)'}\n\n"
+                f"## Active Project Working Directory\n{proj_cwd}\n\n"
                 "## Registered RoboDesk Assets\n"
                 f"{asset_lines or '(none yet)'}\n\n"
                 "## Updating the RoboDesk UI Desk\n"
                 "You can read local folders, ManiMux trajectories, code repos, PDFs, and run Python directly.\n"
-                "When you find a useful local dataset/repo/paper or want to save a research idea onto the user's desk, "
+                "When you find a useful local dataset/repo/paper or want to save a research idea/mindmap onto the user's desk, "
                 "append a fenced block:\n"
                 "```robodesk-action\n"
                 '{"action": "register_dataset|register_repo|register_paper|create_note", "title": "...", "path": "/abs/path", "body": "..."}\n'
                 "```\n"
+                "For mindmaps, use clean Markdown headings (#, ##, ###) and nested bullets (-) in `create_note`.\n"
                 "Respond in concise, helpful Chinese (keeping standard robotics terms in English).\n\n"
                 f"## User Message\n{user_message}"
             )
             cmd = [
                 codex_bin, "exec", "--json", "--skip-git-repo-check",
                 "-s", cfg.model.codex_sandbox or "read-only",
-                "-C", str(Path.home()),
+                "-C", str(proj_cwd),
             ]
             if cfg.model.model and cfg.model.model not in ("gpt-4o-mini", "gpt-4o"):
                 cmd.extend(["-m", cfg.model.model])

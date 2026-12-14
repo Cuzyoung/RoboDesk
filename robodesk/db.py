@@ -328,11 +328,15 @@ class Database:
             )
         return {"id": sid, "project_id": project_id, "title": title, "created_at": now, "updated_at": now}
 
-    def list_sessions(self, limit: int = 50) -> list[dict[str, Any]]:
+    def list_sessions(self, project_id: str | None = None, limit: int = 50) -> list[dict[str, Any]]:
         with self.connect() as conn:
-            rows = conn.execute(
-                "SELECT * FROM sessions ORDER BY updated_at DESC LIMIT ?", (limit,)
-            ).fetchall()
+            if project_id:
+                rows = conn.execute(
+                    "SELECT * FROM sessions WHERE project_id = ? OR project_id IS NULL ORDER BY updated_at DESC LIMIT ?",
+                    (project_id, limit),
+                ).fetchall()
+            else:
+                rows = conn.execute("SELECT * FROM sessions ORDER BY updated_at DESC LIMIT ?", (limit,)).fetchall()
             return [dict(r) for r in rows]
 
     def get_session(self, session_id: str) -> dict[str, Any] | None:

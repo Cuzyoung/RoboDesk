@@ -1,5 +1,5 @@
 export type AssetKind = "project" | "dataset" | "paper" | "repo" | "note" | "artifact";
-export type ViewKind = "chat" | "data" | "papers" | "code" | "mind";
+export type ViewKind = "chat" | "mindmap" | "data" | "papers" | "code" | "mind";
 
 export interface Asset {
   id: string;
