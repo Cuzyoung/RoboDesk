@@ -12,7 +12,7 @@ from typing import Any, AsyncIterator
 
 import httpx
 
-from .config import AppConfig, WorkspacePaths, is_within_framework, resolve_local_uri
+from .config import AppConfig, WorkspacePaths, is_within_framework, resolve_local_uri, use_proxy_for_url
 from .data_engine import load_dataset_card
 from .db import Database, new_id
 from .doc_code import extract_code_outline, extract_pdf_pages, read_repo_file, search_repo
@@ -550,9 +550,10 @@ class RoboticsAgent:
 
         base = cfg.model.base_url.rstrip("/") or ("http://127.0.0.1:11434/v1" if cfg.model.provider == "ollama" else "https://api.openai.com/v1")
         headers = {"content-type": "application/json", **({"authorization": f"Bearer {cfg.model.api_key}"} if cfg.model.api_key else {})}
-        async with httpx.AsyncClient(timeout=120.0) as client:
+        endpoint = f"{base}/chat/completions"
+        async with httpx.AsyncClient(timeout=120.0, trust_env=use_proxy_for_url(endpoint)) as client:
             for _ in range(4):
-                resp = await client.post(f"{base}/chat/completions", headers=headers, json={"model": cfg.model.model, "temperature": cfg.model.temperature, "messages": messages, "tools": TOOL_SCHEMAS})
+                resp = await client.post(endpoint, headers=headers, json={"model": cfg.model.model, "temperature": cfg.model.temperature, "messages": messages, "tools": TOOL_SCHEMAS})
                 resp.raise_for_status()
                 msg = ((resp.json().get("choices") or [{}])[0]).get("message") or {}
                 tcalls = msg.get("tool_calls") or []

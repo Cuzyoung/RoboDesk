@@ -14,7 +14,7 @@ from typing import Any
 import httpx
 import yaml
 
-from .config import AppConfig, WorkspacePaths
+from .config import AppConfig, WorkspacePaths, use_proxy_for_url
 from .db import Database, new_id, utc_now
 
 LINK_PATTERN = re.compile(r"@([a-z]{3}_[0-9a-f]{6,12})")
@@ -273,9 +273,10 @@ class MemoryService:
                     f"## 已有记忆\n{exist_brief or '(无)'}\n\n## 今日对话\n{transcript}"
                 )
                 headers = {"content-type": "application/json", **({"authorization": f"Bearer {cc.api_key}"} if cc.api_key else {})}
-                async with httpx.AsyncClient(timeout=90.0) as client:
+                endpoint = f"{cc.base_url.rstrip('/')}/chat/completions"
+                async with httpx.AsyncClient(timeout=90.0, trust_env=use_proxy_for_url(endpoint)) as client:
                     r = await client.post(
-                        f"{cc.base_url.rstrip('/')}/chat/completions",
+                        endpoint,
                         headers=headers,
                         json={"model": cc.model, "temperature": 0.1, "messages": [{"role": "user", "content": prompt}]},
                     )

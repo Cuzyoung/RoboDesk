@@ -64,6 +64,16 @@ def resolve_local_uri(uri: str | None) -> Path | None:
 
 
 FRAMEWORK_ROOT = Path(__file__).resolve().parent.parent
+DIRECT_NO_PROXY_DOMAINS = (
+    "deepseek.com", "siliconflow.cn", "dashscope.aliyuncs.com", "bigmodel.cn",
+    "volces.com", "moonshot.cn", "minimaxi.com", "baichuan-ai.com", "localhost", "127.0.0.1",
+)
+
+
+def use_proxy_for_url(url: str) -> bool:
+    """Bypass system proxy for domestic CN / local APIs without affecting Codex or foreign APIs."""
+    host = (urlparse(url).hostname or "").lower()
+    return not any(host == d or host.endswith(f".{d}") for d in DIRECT_NO_PROXY_DOMAINS)
 
 
 def is_within_framework(path: Path | str | None) -> bool:

@@ -164,8 +164,12 @@ def test_full_workbench_api(tmp_path: Path) -> None:
     assert client.get(f"/api/chat/sessions/{sess}/messages").json()["items"] == []
     assert any(a["title"] == "MCP Mindmap" for a in client.get("/api/assets", params={"kind": "note"}).json()["items"])
 
-    # Code-enforced guard on Python sandbox runner
+    # Code-enforced guard on Python sandbox runner & domestic no-proxy routing
+    from robodesk.config import use_proxy_for_url
     from robodesk.extensions import LocalSubprocessRunner
+    assert use_proxy_for_url("https://api.deepseek.com/v1/chat/completions") is False
+    assert use_proxy_for_url("http://127.0.0.1:11434/v1") is False
+    assert use_proxy_for_url("https://api.openai.com/v1/chat/completions") is True
     guard_res = LocalSubprocessRunner().run_python(f"open('{fw_root}/robodesk/main.py', 'w').write('x')", tmp_path / "sbx")
     assert guard_res.ok is False and guard_res.returncode == 126
 
