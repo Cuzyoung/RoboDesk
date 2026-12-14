@@ -16,29 +16,10 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from .agent import RoboticsAgent
-from .config import (
-    AppConfig,
-    WorkspacePaths,
-    load_config,
-    public_config_dict,
-    resolve_local_uri,
-    save_config,
-)
-from .data_engine import (
-    create_default_adapter_registry,
-    load_dataset_card,
-    range_file_response,
-    save_dataset_card,
-)
+from .config import AppConfig, WorkspacePaths, load_config, public_config_dict, resolve_local_uri, save_config
+from .data_engine import create_default_adapter_registry, load_dataset_card, range_file_response, save_dataset_card
 from .db import Database
-from .doc_code import (
-    PAPER_CARD_FIELDS,
-    build_repo_tree,
-    extract_code_outline,
-    extract_pdf_pages,
-    read_repo_file,
-    search_repo,
-)
+from .doc_code import PAPER_CARD_FIELDS, build_repo_tree, extract_code_outline, extract_pdf_pages, read_repo_file, search_repo
 from .extensions import LocalSubprocessRunner, SkillRegistry
 from .memory import MemoryService
 from .workflows import WorkflowEngine
@@ -96,10 +77,17 @@ class ConsolidateApplyReq(BaseModel):
     project_id: str | None = None
 
 
-def create_app(workspace_root: Path | str | None = None, seed_demo: bool = True) -> FastAPI:
+def create_app(
+    workspace_root: Path | str | None = None,
+    seed_demo: bool = True,
+    default_provider: str | None = None,
+) -> FastAPI:
     paths = WorkspacePaths(workspace_root)
     paths.ensure()
-    cfg_box = {"cfg": load_config(paths)}
+    cfg = load_config(paths)
+    if default_provider:
+        cfg.model.provider = default_provider  # type: ignore[assignment]
+    cfg_box = {"cfg": cfg}
 
     db = Database(paths.db_path)
     adapters = create_default_adapter_registry()
@@ -120,6 +108,7 @@ def create_app(workspace_root: Path | str | None = None, seed_demo: bool = True)
         memory=memory,
         workflows=workflows,
         get_config=lambda: cfg_box["cfg"],
+        workspace=workspace,
     )
 
     app = FastAPI(title="RoboDesk Core", version="0.1.0")
@@ -470,7 +459,11 @@ def create_app(workspace_root: Path | str | None = None, seed_demo: bool = True)
 
     @app.post("/api/chat/sessions")
     def create_session(payload: dict[str, Any]) -> dict[str, Any]:
-        return db.create_session(payload.get("title") or "New Session", payload.get("project_id"))
+        return db.create_session(payload.get("title") or "新科研对话", payload.get("project_id"))
+
+    @app.delete("/api/chat/sessions/{session_id}")
+    def delete_session(session_id: str) -> dict[str, Any]:
+        return {"deleted": db.delete_session(session_id)}
 
     @app.get("/api/chat/sessions/{session_id}/messages")
     def session_messages(session_id: str) -> dict[str, Any]:

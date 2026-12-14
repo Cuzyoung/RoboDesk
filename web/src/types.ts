@@ -1,5 +1,5 @@
 export type AssetKind = "project" | "dataset" | "paper" | "repo" | "note" | "artifact";
-export type ViewKind = "overview" | "data" | "papers" | "code" | "mind";
+export type ViewKind = "chat" | "data" | "papers" | "code" | "mind";
 
 export interface Asset {
   id: string;
@@ -112,10 +112,12 @@ export interface PublicConfig {
   research_directions: string[];
   editor_command: string;
   model: {
-    provider: "local_heuristic" | "openai" | "anthropic" | "gemini" | "ollama";
+    provider: "codex_cli" | "local_heuristic" | "openai" | "anthropic" | "gemini" | "ollama";
     base_url: string;
     model: string;
     temperature: number;
+    codex_sandbox?: "read-only" | "workspace-write" | "danger-full-access";
+    codex_available?: boolean;
     has_api_key: boolean;
     api_key_preview: string;
   };

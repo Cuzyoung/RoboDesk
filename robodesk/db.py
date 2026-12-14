@@ -90,6 +90,7 @@ class Database:
                     id TEXT PRIMARY KEY,
                     project_id TEXT,
                     title TEXT NOT NULL,
+                    external_thread_id TEXT,
                     created_at TEXT NOT NULL,
                     updated_at TEXT NOT NULL
                 );
@@ -120,6 +121,10 @@ class Database:
                 );
                 """
             )
+            try:
+                conn.execute("ALTER TABLE sessions ADD COLUMN external_thread_id TEXT")
+            except sqlite3.OperationalError:
+                pass
 
     @staticmethod
     def _row_to_asset(row: sqlite3.Row) -> dict[str, Any]:
@@ -327,6 +332,23 @@ class Database:
         with self.connect() as conn:
             row = conn.execute("SELECT * FROM sessions WHERE id = ?", (session_id,)).fetchone()
             return dict(row) if row else None
+
+    def set_session_thread(self, session_id: str, thread_id: str, title: str | None = None) -> None:
+        with self.connect() as conn:
+            if title:
+                conn.execute(
+                    "UPDATE sessions SET external_thread_id=?, title=?, updated_at=? WHERE id=?",
+                    (thread_id, title[:60], utc_now(), session_id),
+                )
+            else:
+                conn.execute(
+                    "UPDATE sessions SET external_thread_id=?, updated_at=? WHERE id=?",
+                    (thread_id, utc_now(), session_id),
+                )
+
+    def delete_session(self, session_id: str) -> bool:
+        with self.connect() as conn:
+            return conn.execute("DELETE FROM sessions WHERE id = ?", (session_id,)).rowcount > 0
 
     def append_message(
         self, session_id: str, role: str, content: str, *,

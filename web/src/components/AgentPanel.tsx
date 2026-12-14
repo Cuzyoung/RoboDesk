@@ -1,38 +1,101 @@
 import { useEffect, useRef, useState } from "react";
-import { Bot, Eye, Send, Settings, Sparkles, Terminal } from "lucide-react";
+import { BookMarked, Bot, Brain, Code2, Database, Eye, FileText, Send, Settings, Terminal } from "lucide-react";
 import { api } from "../api";
 import type { ChatMessage, UIAction, ViewportContext } from "../types";
 
 interface Props {
+  mode: "full" | "side";
   sessionId?: string;
+  sessionTitle?: string;
   viewport: ViewportContext;
   providerLabel: string;
   isOfflineMode: boolean;
   externalPrompt?: { text: string; seq: number } | null;
   onSessionChange: (id: string) => void;
   onUIAction: (action: UIAction) => void;
-  onRefreshAssets: () => void;
+  onRefreshAll: () => void;
   onOpenSettings: () => void;
+  onOpenMind: () => void;
 }
 
-const QUICK_PROMPTS: Record<string, string[]> = {
-  overview: ["探查当前数据集的文件结构与格式", "体检当前数据集的异常轨迹"],
-  data: ["探查当前数据集的文件结构与格式", "体检并分析当前数据集的速度异常"],
-  papers: ["总结这篇论文的 Action Space 和局限", "这篇论文和我的数据集怎么对齐？"],
-  code: ["梳理当前代码仓的 Policy/Data 数据流", "解释当前文件的核心类与函数"],
-  mind: ["基于当前笔记提出 2 个实验假设", "检索工作区里的异常发现"],
+const STARTER_CARDS = [
+  {
+    icon: Brain,
+    color: "text-amber-300 border-amber-500/30 bg-amber-500/10",
+    title: "头脑风暴新 Idea",
+    prompt: "结合具身智能 Manipulation / VLA 方向，帮我头脑风暴 3 个有发表潜力的新研究问题，并分析各自最难的实验瓶颈。",
+  },
+  {
+    icon: Database,
+    color: "text-sky-300 border-sky-500/30 bg-sky-500/10",
+    title: "整理并分析本地 ManiMux 轨迹",
+    prompt: "帮我找一下电脑里我的 ManiMux 轨迹或数据目录，看看里面是什么格式、有多少条轨迹，并帮我挂载到 RoboDesk 桌面上。",
+  },
+  {
+    icon: Code2,
+    color: "text-emerald-300 border-emerald-500/30 bg-emerald-500/10",
+    title: "陪我看本地具身代码仓",
+    prompt: "帮我看看我本地已有的机器人项目代码结构，梳清 Observation → Policy → Action 的完整数据流，并挂载到桌面。",
+  },
+  {
+    icon: FileText,
+    color: "text-violet-300 border-violet-500/30 bg-violet-500/10",
+    title: "精读并拆解一篇论文",
+    prompt: "帮我按 Backbone、Action Space、Action Horizon、真机评测和主要局限，拆解桌面上当前这篇论文，并提出可改进的研究点。",
+  },
+];
+
+const SIDE_PROMPTS: Record<string, string[]> = {
+  data: ["探查当前数据集的文件结构与格式", "体检并分析当前数据集的异常轨迹"],
+  papers: ["拆解这篇论文的核心创新与局限", "对比这篇论文和我们本地数据的差异"],
+  code: ["梳理这个仓库的 Policy/Data 数据流", "解释当前文件的关键实现"],
+  mind: ["基于当前笔记提出 2 个可验证实验假设", "帮我整理成更清晰的实验计划"],
 };
 
+function FormattedText({ text }: { text: string }) {
+  const blocks = text.split(/(```[\s\S]*?```)/g);
+  return (
+    <div className="space-y-2.5 text-[15px] leading-7">
+      {blocks.map((blk, i) => {
+        if (blk.startsWith("```") && blk.endsWith("```")) {
+          const inner = blk.slice(3, -3).replace(/^[a-zA-Z0-9_-]*\n/, "");
+          return (
+            <pre key={i} className="mono overflow-x-auto rounded-xl border border-zinc-800 bg-zinc-950 p-3.5 text-xs leading-6 text-zinc-200">
+              {inner}
+            </pre>
+          );
+        }
+        return (
+          <div key={i} className="whitespace-pre-wrap break-words">
+            {blk.split(/(\*\*[^*]+\*\*|`[^`]+`)/g).map((seg, j) => {
+              if (seg.startsWith("**") && seg.endsWith("**")) {
+                return <strong key={j} className="font-semibold text-white">{seg.slice(2, -2)}</strong>;
+              }
+              if (seg.startsWith("`") && seg.endsWith("`")) {
+                return <code key={j} className="mono rounded bg-zinc-800 px-1.5 py-0.5 text-[13px] text-sky-300">{seg.slice(1, -1)}</code>;
+              }
+              return <span key={j}>{seg}</span>;
+            })}
+          </div>
+        );
+      })}
+    </div>
+  );
+}
+
 export function AgentPanel({
+  mode,
   sessionId,
+  sessionTitle,
   viewport,
   providerLabel,
   isOfflineMode,
   externalPrompt,
   onSessionChange,
   onUIAction,
-  onRefreshAssets,
+  onRefreshAll,
   onOpenSettings,
+  onOpenMind,
 }: Props) {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [input, setInput] = useState("");
@@ -48,7 +111,7 @@ export function AgentPanel({
 
   useEffect(() => {
     endRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [messages, liveText]);
+  }, [messages, liveText, liveTools]);
 
   const send = async (textOverride?: string) => {
     const prompt = (textOverride ?? input).trim();
@@ -84,19 +147,13 @@ export function AgentPanel({
           setMessages((prev) => [...prev, ev.message]);
           setLiveText("");
           setLiveTools([]);
-          onRefreshAssets();
+          onRefreshAll();
         }
       });
     } catch (err: any) {
       setMessages((prev) => [
         ...prev,
-        {
-          id: `err_${Date.now()}`,
-          session_id: sessionId || "",
-          role: "assistant",
-          content: `错误：${err.message}`,
-          created_at: new Date().toISOString(),
-        },
+        { id: `err_${Date.now()}`, session_id: sessionId || "", role: "assistant", content: `错误：${err.message}`, created_at: new Date().toISOString() },
       ]);
     } finally {
       setStreaming(false);
@@ -108,139 +165,183 @@ export function AgentPanel({
   }, [externalPrompt?.seq]);
 
   const contextSummary = [
-    viewport.view,
+    viewport.view !== "chat" ? viewport.view : null,
     viewport.episodeId,
     viewport.timeRange ? `${viewport.timeRange[0]}s–${viewport.timeRange[1]}s` : null,
     viewport.filePath ? viewport.filePath.split("/").pop() : null,
     viewport.line ? `L${viewport.line}` : null,
+    viewport.selection ? "已划选论文段落" : null,
   ]
     .filter(Boolean)
     .join(" · ");
 
+  const isFull = mode === "full";
+
   return (
-    <aside className="flex h-full w-[420px] shrink-0 flex-col border-l border-zinc-800 bg-zinc-950">
-      <div className="border-b border-zinc-800 px-4 py-3">
-        <div className="flex items-center justify-between gap-2">
-          <div className="inline-flex items-center gap-2 text-base font-semibold text-white">
-            <Bot className="h-5 w-5 text-sky-400" /> Robotics Agent
-          </div>
+    <section
+      className={`flex h-full flex-col bg-zinc-950 ${
+        isFull ? "min-w-0 flex-1" : "w-[430px] shrink-0 border-l border-zinc-800"
+      }`}
+    >
+      <div className="flex items-center justify-between gap-2 border-b border-zinc-800 px-5 py-3">
+        <div className="flex min-w-0 items-center gap-2.5">
+          <Bot className="h-5 w-5 shrink-0 text-sky-400" />
+          <span className="truncate text-base font-semibold text-white">
+            {sessionTitle || "具身科研对话"}
+          </span>
+          {contextSummary && (
+            <span className="mono hidden items-center gap-1 rounded-md bg-sky-500/15 px-2 py-0.5 text-xs text-sky-200 sm:inline-flex">
+              <Eye className="h-3.5 w-3.5" /> {contextSummary}
+            </span>
+          )}
+        </div>
+        <div className="flex shrink-0 items-center gap-2">
+          <button
+            onClick={onOpenMind}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-800 bg-zinc-900 px-2.5 py-1.5 text-xs text-zinc-200 hover:border-amber-500/50 hover:text-amber-200"
+          >
+            <BookMarked className="h-3.5 w-3.5" /> 记忆
+          </button>
           <button
             onClick={onOpenSettings}
-            className="inline-flex items-center gap-1 rounded-md border border-zinc-700 bg-zinc-900 px-2.5 py-1 text-xs text-zinc-200 hover:border-sky-500/60"
+            className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-800 bg-zinc-900 px-2.5 py-1.5 text-xs text-zinc-200 hover:border-sky-500/50"
           >
             <Settings className="h-3.5 w-3.5" /> {providerLabel}
           </button>
         </div>
-        <div className="mt-2 flex items-center gap-2 truncate rounded-lg bg-sky-500/15 px-2.5 py-1.5 text-xs text-sky-200">
-          <Eye className="h-3.5 w-3.5 shrink-0" />
-          <span className="mono truncate">当前已同步视口：{contextSummary}</span>
-        </div>
       </div>
 
-      <div className="flex-1 space-y-3.5 overflow-y-auto p-4">
-        {isOfflineMode && (
-          <div className="rounded-xl border border-amber-500/30 bg-amber-500/10 p-3.5 text-sm leading-relaxed text-amber-100">
-            当前为<strong>本地离线模式</strong>（可直接探查目录结构、做轨迹体检、跑 Python 统计）。
-            <button onClick={onOpenSettings} className="ml-1 underline hover:text-white">
-              点此填入大模型 API Key
-            </button>
-            即可开启完整自由对话、读论文与头脑风暴。
-          </div>
-        )}
-
-        {messages.length === 0 && !liveText && (
-          <div className="rounded-xl border border-zinc-800 bg-zinc-900/60 p-4 text-sm leading-relaxed text-zinc-300">
-            <div className="mb-1.5 inline-flex items-center gap-1.5 font-semibold text-white">
-              <Sparkles className="h-4 w-4 text-sky-400" /> 你可以直接这样问我
+      <div className="flex-1 overflow-y-auto px-5 py-6">
+        <div className={`mx-auto space-y-5 ${isFull ? "max-w-3xl" : "max-w-full"}`}>
+          {messages.length === 0 && !streaming && (
+            <div className="space-y-6 pt-4">
+              <div className="space-y-2">
+                <h1 className={`${isFull ? "text-2xl" : "text-lg"} font-bold tracking-tight text-white`}>
+                  你好，今天推进哪块具身科研？
+                </h1>
+                <p className="text-sm leading-relaxed text-zinc-300">
+                  {isOfflineMode
+                    ? "当前处于离线模式，点右上角设置可接入 Codex CLI 或大模型 API。"
+                    : "已连接本机 Codex 大脑：你可以直接聊 Idea、拆论文、让我看你电脑里的代码仓和 ManiMux 轨迹，我会自动帮你整理到左侧科研桌面。"}
+                </p>
+              </div>
+              <div className={`grid gap-3 ${isFull ? "sm:grid-cols-2" : "grid-cols-1"}`}>
+                {STARTER_CARDS.map((card) => {
+                  const Icon = card.icon;
+                  return (
+                    <button
+                      key={card.title}
+                      onClick={() => send(card.prompt)}
+                      className="rounded-2xl border border-zinc-800 bg-zinc-900/60 p-4 text-left transition hover:border-sky-500/50 hover:bg-zinc-900"
+                    >
+                      <div className={`inline-flex rounded-lg border p-2 ${card.color}`}>
+                        <Icon className="h-4 w-4" />
+                      </div>
+                      <div className="mt-2.5 text-sm font-semibold text-white">{card.title}</div>
+                      <div className="mt-1 line-clamp-2 text-xs leading-relaxed text-zinc-400">
+                        {card.prompt}
+                      </div>
+                    </button>
+                  );
+                })}
+              </div>
             </div>
-            你在中间点开哪个轨迹、划选哪段论文、看到哪行代码，我都会自动感知。点下方快捷按钮即可体验。
-          </div>
-        )}
+          )}
 
-        {messages.map((m) => (
-          <div
-            key={m.id}
-            className={`rounded-xl px-4 py-3 text-sm leading-relaxed ${
-              m.role === "user"
-                ? "ml-6 bg-sky-500/20 text-white"
-                : "mr-1 border border-zinc-800 bg-zinc-900/70 text-zinc-100"
-            }`}
-          >
-            {m.tool_calls && m.tool_calls.length > 0 && (
-              <div className="mb-2 flex flex-wrap gap-1.5">
-                {m.tool_calls.map((tc, i) => (
-                  <span
-                    key={i}
-                    className="mono inline-flex items-center gap-1 rounded bg-zinc-800 px-2 py-0.5 text-xs text-emerald-300"
-                  >
-                    <Terminal className="h-3 w-3" /> {tc.name}
-                  </span>
-                ))}
+          {messages.map((m) => (
+            <div key={m.id} className={m.role === "user" ? "flex justify-end" : ""}>
+              <div
+                className={
+                  m.role === "user"
+                    ? "max-w-[85%] rounded-2xl bg-sky-500/20 px-4 py-3 text-[15px] leading-relaxed text-white"
+                    : "rounded-2xl border border-zinc-800/90 bg-zinc-900/60 px-5 py-4 text-zinc-100"
+                }
+              >
+                {m.tool_calls && m.tool_calls.length > 0 && (
+                  <div className="mb-3 flex flex-wrap gap-1.5">
+                    {m.tool_calls.map((tc, i) => (
+                      <span
+                        key={i}
+                        className="mono inline-flex items-center gap-1 rounded-md bg-zinc-800 px-2 py-0.5 text-xs text-emerald-300"
+                      >
+                        <Terminal className="h-3 w-3" /> {tc.name}
+                      </span>
+                    ))}
+                  </div>
+                )}
+                {m.role === "user" ? (
+                  <div className="whitespace-pre-wrap">{m.content}</div>
+                ) : (
+                  <FormattedText text={m.content} />
+                )}
               </div>
-            )}
-            <div className="whitespace-pre-wrap break-words">{m.content}</div>
-          </div>
-        ))}
-
-        {streaming && (
-          <div className="mr-1 rounded-xl border border-sky-500/40 bg-zinc-900 px-4 py-3 text-sm text-zinc-100">
-            {liveTools.length > 0 && (
-              <div className="mb-2 flex flex-wrap gap-1.5">
-                {liveTools.map((t, i) => (
-                  <span key={i} className="mono rounded bg-sky-500/20 px-2 py-0.5 text-xs text-sky-300">
-                    正在执行 {t}...
-                  </span>
-                ))}
-              </div>
-            )}
-            <div className="whitespace-pre-wrap">{liveText || "思考中..."}</div>
-          </div>
-        )}
-        <div ref={endRef} />
-      </div>
-
-      <div className="border-t border-zinc-800 p-3.5">
-        <div className="mb-2.5 flex flex-wrap gap-1.5">
-          {(QUICK_PROMPTS[viewport.view] || QUICK_PROMPTS.overview).map((q) => (
-            <button
-              key={q}
-              onClick={() => send(q)}
-              disabled={streaming}
-              className="rounded-full border border-zinc-700 bg-zinc-900 px-3 py-1 text-xs text-zinc-200 hover:border-sky-500/60 hover:text-sky-300"
-            >
-              {q}
-            </button>
+            </div>
           ))}
+
+          {streaming && (
+            <div className="rounded-2xl border border-sky-500/40 bg-zinc-900/80 px-5 py-4 text-zinc-100">
+              {liveTools.length > 0 && (
+                <div className="mb-2.5 flex flex-wrap gap-1.5">
+                  {liveTools.map((t, i) => (
+                    <span key={i} className="mono rounded-md bg-sky-500/20 px-2 py-0.5 text-xs text-sky-300">
+                      正在执行：{t}
+                    </span>
+                  ))}
+                </div>
+              )}
+              {liveText ? <FormattedText text={liveText} /> : <span className="text-sm text-zinc-400">Codex 正在思考与检查本地环境...</span>}
+            </div>
+          )}
+          <div ref={endRef} />
         </div>
-        <form
-          onSubmit={(e) => {
-            e.preventDefault();
-            send();
-          }}
-          className="flex items-end gap-2"
-        >
-          <textarea
-            rows={2}
-            value={input}
-            onChange={(e) => setInput(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" && !e.shiftKey) {
-                e.preventDefault();
-                send();
-              }
-            }}
-            placeholder="输入问题，按 Enter 发送..."
-            className="flex-1 resize-none rounded-xl border border-zinc-700 bg-zinc-900 px-3.5 py-2.5 text-sm text-zinc-100 focus:border-sky-500 focus:outline-none"
-          />
-          <button
-            type="submit"
-            disabled={streaming || !input.trim()}
-            className="rounded-xl bg-sky-500 p-2.5 text-zinc-950 hover:bg-sky-400 disabled:opacity-40"
-          >
-            <Send className="h-4 w-4" />
-          </button>
-        </form>
       </div>
-    </aside>
+
+      <div className="border-t border-zinc-800 px-5 py-3.5">
+        <div className={`mx-auto ${isFull ? "max-w-3xl" : "max-w-full"}`}>
+          {!isFull && SIDE_PROMPTS[viewport.view] && (
+            <div className="mb-2.5 flex flex-wrap gap-1.5">
+              {SIDE_PROMPTS[viewport.view].map((q) => (
+                <button
+                  key={q}
+                  onClick={() => send(q)}
+                  disabled={streaming}
+                  className="rounded-full border border-zinc-700 bg-zinc-900 px-3 py-1 text-xs text-zinc-200 hover:border-sky-500/60"
+                >
+                  {q}
+                </button>
+              ))}
+            </div>
+          )}
+          <form
+            onSubmit={(e) => {
+              e.preventDefault();
+              send();
+            }}
+            className="flex items-end gap-2.5"
+          >
+            <textarea
+              rows={2}
+              value={input}
+              onChange={(e) => setInput(e.target.value)}
+              onKeyDown={(e) => {
+                if (e.key === "Enter" && !e.shiftKey) {
+                  e.preventDefault();
+                  send();
+                }
+              }}
+              placeholder="直接聊 Idea、问论文、让我看你的本地代码或 ManiMux 轨迹... (Enter 发送，Shift+Enter 换行)"
+              className="flex-1 resize-none rounded-xl border border-zinc-700 bg-zinc-900 px-4 py-3 text-sm text-zinc-100 placeholder:text-zinc-500 focus:border-sky-500 focus:outline-none"
+            />
+            <button
+              type="submit"
+              disabled={streaming || !input.trim()}
+              className="rounded-xl bg-sky-500 px-4 py-3 text-sm font-semibold text-zinc-950 hover:bg-sky-400 disabled:opacity-40"
+            >
+              <Send className="h-4 w-4" />
+            </button>
+          </form>
+        </div>
+      </div>
+    </section>
   );
 }

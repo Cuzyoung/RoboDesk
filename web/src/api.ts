@@ -121,6 +121,8 @@ export const api = {
       method: "POST",
       body: JSON.stringify({ title }),
     }),
+  deleteSession: (sessionId: string) =>
+    req<{ deleted: boolean }>(`/api/chat/sessions/${sessionId}`, { method: "DELETE" }),
   sessionMessages: (sessionId: string) =>
     req<{ items: ChatMessage[] }>(`/api/chat/sessions/${sessionId}/messages`),
 

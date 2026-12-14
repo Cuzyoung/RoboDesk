@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import re
+import shutil
 from pathlib import Path
 from typing import Any, AsyncIterator
 
@@ -16,6 +18,8 @@ from .doc_code import extract_code_outline, extract_pdf_pages, read_repo_file, s
 from .extensions import DataAdapterRegistry, ExecutionRunner, SkillRegistry
 from .memory import MemoryService
 from .workflows import WorkflowEngine
+
+ACTION_BLOCK_RE = re.compile(r"```robodesk-action\s*\n(.*?)\n```", re.DOTALL)
 
 def _tool(name: str, desc: str, props: dict[str, Any], required: list[str]) -> dict[str, Any]:
     return {"type": "function", "function": {"name": name, "description": desc, "parameters": {"type": "object", "properties": props, "required": required}}}
@@ -54,6 +58,7 @@ class RoboticsAgent:
         memory: MemoryService,
         workflows: WorkflowEngine,
         get_config: Any,
+        workspace: Any = None,
     ) -> None:
         self.paths = paths
         self.db = db
@@ -63,6 +68,7 @@ class RoboticsAgent:
         self.memory = memory
         self.workflows = workflows
         self.get_config = get_config
+        self.workspace = workspace
 
     def assemble_system_prompt(
         self, query: str, viewport: dict[str, Any], cfg: AppConfig
@@ -222,30 +228,192 @@ class RoboticsAgent:
 
         return {"error": f"Unknown tool: {name}"}
 
+    def _apply_desk_actions(
+        self, text: str, tool_calls_log: list[dict[str, Any]], ui_actions: list[dict[str, Any]]
+    ) -> str:
+        """Execute ```robodesk-action``` JSON directives emitted by Codex to organize the Desk."""
+        notes_added: list[str] = []
+
+        def _handle(match: re.Match[str]) -> str:
+            try:
+                act = json.loads(match.group(1).strip())
+            except Exception:
+                return match.group(0)
+            kind = act.get("action")
+            try:
+                if kind == "register_dataset" and self.workspace and act.get("path"):
+                    a = self.workspace.register_dataset(act["path"], title=act.get("title"))
+                    ui_actions.append({"action": "navigate", "payload": {"view": "data", "datasetId": a["id"]}})
+                    tool_calls_log.append({"name": "register_dataset", "result": {"id": a["id"], "title": a["title"]}})
+                    notes_added.append(f"已将数据集 **{a['title']}** 挂载到桌面")
+                elif kind == "register_repo" and self.workspace and act.get("path"):
+                    a = self.workspace.register_repo(act["path"], title=act.get("title"))
+                    ui_actions.append({"action": "navigate", "payload": {"view": "code", "repoId": a["id"]}})
+                    tool_calls_log.append({"name": "register_repo", "result": {"id": a["id"], "title": a["title"]}})
+                    notes_added.append(f"已将代码仓库 **{a['title']}** 挂载到桌面")
+                elif kind == "register_paper" and self.workspace and act.get("title"):
+                    a = self.workspace.register_paper(act["title"], path_str=act.get("path"), summary=act.get("summary", ""))
+                    ui_actions.append({"action": "navigate", "payload": {"view": "papers", "paperId": a["id"]}})
+                    tool_calls_log.append({"name": "register_paper", "result": {"id": a["id"], "title": a["title"]}})
+                    notes_added.append(f"已将论文 **{a['title']}** 加入桌面")
+                elif kind == "create_note" and act.get("title"):
+                    res = self.execute_tool("create_note", act, ui_actions)
+                    ui_actions.append({"action": "navigate", "payload": {"view": "mind", "noteId": res["note_id"]}})
+                    tool_calls_log.append({"name": "create_note", "result": res})
+                    notes_added.append(f"已沉淀灵感卡片 **{res['title']}**")
+                elif kind in ("navigate", "highlight_time_range", "open_artifact", "jump_to_code"):
+                    ui_actions.append({"action": kind, "payload": act.get("payload") or {}})
+            except Exception as exc:
+                notes_added.append(f"桌面动作 `{kind}` 失败: {exc}")
+            return ""
+
+        cleaned = ACTION_BLOCK_RE.sub(_handle, text).strip()
+        if notes_added:
+            cleaned += "\n\n" + "\n".join(f"> ✓ {n}" for n in notes_added)
+        return cleaned
+
+    async def _run_codex_cli(
+        self,
+        cfg: AppConfig,
+        session_id: str,
+        user_message: str,
+        viewport: dict[str, Any],
+        tool_calls_log: list[dict[str, Any]],
+        ui_actions: list[dict[str, Any]],
+    ) -> AsyncIterator[dict[str, Any]]:
+        """Stream a real multi-turn research turn through the user's logged-in local Codex CLI."""
+        codex_bin = shutil.which("codex")
+        if not codex_bin:
+            yield {"type": "delta", "text": "未在本机找到 `codex` 命令，请在设置中切换其他模型或安装 Codex CLI。"}
+            return
+
+        sess = self.db.get_session(session_id) or {}
+        thread_id = sess.get("external_thread_id")
+
+        if not thread_id:
+            assets = self.db.list_assets(limit=30)
+            asset_lines = "\n".join(
+                f"- [{a['kind']}] {a['title']} (id={a['id']}, uri={a.get('uri') or 'n/a'})"
+                for a in assets
+            )
+            preamble = (
+                f"{self.assemble_system_prompt(user_message, viewport, cfg)}\n"
+                "## Registered RoboDesk Assets\n"
+                f"{asset_lines or '(none yet)'}\n\n"
+                "## Updating the RoboDesk UI Desk\n"
+                "You can read local folders, ManiMux trajectories, code repos, PDFs, and run Python directly.\n"
+                "When you find a useful local dataset/repo/paper or want to save a research idea onto the user's desk, "
+                "append a fenced block:\n"
+                "```robodesk-action\n"
+                '{"action": "register_dataset|register_repo|register_paper|create_note", "title": "...", "path": "/abs/path", "body": "..."}\n'
+                "```\n"
+                "Respond in concise, helpful Chinese (keeping standard robotics terms in English).\n\n"
+                f"## User Message\n{user_message}"
+            )
+            cmd = [
+                codex_bin, "exec", "--json", "--skip-git-repo-check",
+                "-s", cfg.model.codex_sandbox or "read-only",
+                "-C", str(Path.home()),
+            ]
+            if cfg.model.model:
+                cmd.extend(["-m", cfg.model.model])
+            cmd.append("-")
+            prompt_payload = preamble
+        else:
+            vp_str = json.dumps(viewport or {}, ensure_ascii=False)
+            prompt_payload = f"[RoboDesk Viewport: {vp_str}]\n\n{user_message}"
+            cmd = [codex_bin, "exec", "resume", "--json", "--skip-git-repo-check"]
+            if cfg.model.model:
+                cmd.extend(["-m", cfg.model.model])
+            cmd.extend([thread_id, "-"])
+
+        proc = await asyncio.create_subprocess_exec(
+            *cmd,
+            stdin=asyncio.subprocess.PIPE,
+            stdout=asyncio.subprocess.PIPE,
+            stderr=asyncio.subprocess.PIPE,
+        )
+        assert proc.stdin and proc.stdout and proc.stderr
+        proc.stdin.write(prompt_payload.encode("utf-8"))
+        await proc.stdin.drain()
+        proc.stdin.close()
+
+        got_reply = False
+        while True:
+            raw_line = await proc.stdout.readline()
+            if not raw_line:
+                break
+            line = raw_line.decode("utf-8", errors="replace").strip()
+            if not line.startswith("{"):
+                continue
+            try:
+                ev = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            etype = ev.get("type")
+            if etype == "thread.started" and ev.get("thread_id"):
+                new_title = user_message.strip().splitlines()[0][:40] if not thread_id else None
+                self.db.set_session_thread(session_id, ev["thread_id"], title=new_title)
+            elif etype == "item.started":
+                item = ev.get("item") or {}
+                itype = item.get("type", "")
+                if itype == "command_execution":
+                    label = f"shell: {str(item.get('command') or '')[:64]}"
+                    yield {"type": "tool_start", "name": label, "args": {}}
+                elif itype and itype not in ("agent_message", "reasoning"):
+                    yield {"type": "tool_start", "name": itype, "args": {}}
+            elif etype == "item.completed":
+                item = ev.get("item") or {}
+                itype = item.get("type", "")
+                if itype == "command_execution":
+                    label = f"shell: {str(item.get('command') or '')[:64]}"
+                    tool_calls_log.append({"name": label, "result": {"exit_code": item.get("exit_code")}})
+                    yield {"type": "tool_result", "name": label, "result": {"exit_code": item.get("exit_code")}}
+                elif itype == "agent_message":
+                    raw_text = str(item.get("text") or "")
+                    cleaned = self._apply_desk_actions(raw_text, tool_calls_log, ui_actions)
+                    for act in ui_actions:
+                        yield {"type": "ui_action", "ui_action": act}
+                    got_reply = True
+                    for i in range(0, len(cleaned), 40):
+                        yield {"type": "delta", "text": cleaned[i : i + 40]}
+            elif etype == "error":
+                yield {"type": "delta", "text": f"\n> Codex error: {ev.get('message') or ev}"}
+
+        rc = await proc.wait()
+        if not got_reply:
+            err = (await proc.stderr.read()).decode("utf-8", errors="replace").strip()
+            yield {
+                "type": "delta",
+                "text": f"Codex 执行未返回内容 (exit={rc})。\n```text\n{err[-1200:] or '请检查本机 codex 登录状态与网络'}\n```",
+            }
+
     async def stream_turn(
         self, session_id: str, user_message: str, viewport: dict[str, Any]
     ) -> AsyncIterator[dict[str, Any]]:
         """Stream an assistant turn as structured events (delta, tool, ui_action, done)."""
         cfg: AppConfig = self.get_config()
+        is_first_msg = len(self.db.list_messages(session_id, limit=2)) == 0
         self.db.append_message(session_id, "user", user_message, viewport=viewport)
+        if is_first_msg and cfg.model.provider != "codex_cli":
+            sess = self.db.get_session(session_id) or {}
+            self.db.set_session_thread(session_id, sess.get("external_thread_id") or "", title=user_message.strip()[:40])
         history = self.db.list_messages(session_id, limit=24)
 
         tool_calls_log: list[dict[str, Any]] = []
         ui_actions: list[dict[str, Any]] = []
         chunks: list[str] = []
 
-        use_remote = cfg.model.provider != "local_heuristic" and (
-            cfg.model.provider == "ollama" or bool(cfg.model.api_key)
-        )
-
-        if not use_remote:
-            async for ev in self._run_local_assistant(
-                user_message, viewport, tool_calls_log, ui_actions
+        if cfg.model.provider == "codex_cli":
+            async for ev in self._run_codex_cli(
+                cfg, session_id, user_message, viewport, tool_calls_log, ui_actions
             ):
                 if ev["type"] == "delta":
                     chunks.append(ev["text"])
                 yield ev
-        else:
+        elif cfg.model.provider != "local_heuristic" and (
+            cfg.model.provider == "ollama" or bool(cfg.model.api_key)
+        ):
             try:
                 async for ev in self._run_llm_provider(
                     cfg, history, user_message, viewport, tool_calls_log, ui_actions
@@ -257,6 +425,13 @@ class RoboticsAgent:
                 err_msg = f"\n\n> Provider error (`{cfg.model.provider}`): `{exc}`. Check Settings -> Model Provider."
                 chunks.append(err_msg)
                 yield {"type": "delta", "text": err_msg}
+        else:
+            async for ev in self._run_local_assistant(
+                user_message, viewport, tool_calls_log, ui_actions
+            ):
+                if ev["type"] == "delta":
+                    chunks.append(ev["text"])
+                yield ev
 
         full_text = "".join(chunks).strip() or "Done."
         saved = self.db.append_message(
@@ -270,246 +445,124 @@ class RoboticsAgent:
         yield {"type": "done", "message": saved, "ui_actions": ui_actions}
 
     async def _run_local_assistant(
-        self,
-        prompt: str,
-        viewport: dict[str, Any],
-        tool_calls_log: list[dict[str, Any]],
-        ui_actions: list[dict[str, Any]],
+        self, prompt: str, viewport: dict[str, Any], tool_calls_log: list[dict[str, Any]], ui_actions: list[dict[str, Any]]
     ) -> AsyncIterator[dict[str, Any]]:
-        """Built-in offline assistant that executes real workspace tools without needing an API key."""
-        low = prompt.lower()
-        view = viewport.get("view", "overview")
-        parts: list[str] = []
-
-        # 1. Dataset structure probe & quality audit
+        """Offline fallback executing real workspace tools when no Codex CLI or API key is configured."""
+        low, view, parts = prompt.lower(), viewport.get("view", "chat"), []
         ds_id = viewport.get("datasetId")
         if not ds_id and any(k in low for k in ("data", "dataset", "episode", "轨迹", "数据", "异常", "spike", "速度", "质检", "结构", "格式", "manimux")):
-            datasets = self.db.list_assets(kind="dataset", limit=1)
-            ds_id = datasets[0]["id"] if datasets else None
+            ds = self.db.list_assets(kind="dataset", limit=1)
+            ds_id = ds[0]["id"] if ds else None
 
         if ds_id and any(k in low for k in ("结构", "格式", "探查", "里面", "有什么", "manimux", "format", "structure", "inspect")):
-            probe_code = (
+            code = (
                 "import os\nfrom collections import Counter\nfrom pathlib import Path\n"
-                "root = Path(os.environ['TARGET_ASSET_PATH'])\n"
-                "files = [p for p in root.rglob('*') if p.is_file() and not any(x.startswith('.') for x in p.parts)]\n"
-                "exts = Counter(p.suffix.lower() or '(none)' for p in files)\n"
-                "print(f'目录: {root}')\n"
-                "print(f'文件总数: {len(files)} | 格式分布: {dict(exts.most_common(10))}')\n"
-                "for p in sorted(files)[:15]:\n"
-                "    print(f'  - {p.relative_to(root)} ({p.stat().st_size/1024:.1f} KB)')\n"
+                "r=Path(os.environ['TARGET_ASSET_PATH']); fs=[p for p in r.rglob('*') if p.is_file() and not any(x.startswith('.') for x in p.parts)]\n"
+                "print(f'目录: {r}\\n文件总数: {len(fs)} | 格式: {dict(Counter(p.suffix.lower() or \"(none)\" for p in fs).most_common(10))}')\n"
+                "for p in sorted(fs)[:15]: print(f'  - {p.relative_to(r)} ({p.stat().st_size/1024:.1f} KB)')\n"
             )
             yield {"type": "tool_start", "name": "run_python_analysis", "args": {"title": "数据集结构探查"}}
-            py_res = self.execute_tool(
-                "run_python_analysis",
-                {"title": "数据集结构探查", "code": probe_code, "target_asset_id": ds_id},
-                ui_actions,
-            )
-            tool_calls_log.append({"name": "run_python_analysis", "result": py_res})
-            yield {"type": "tool_result", "name": "run_python_analysis", "result": py_res}
-            parts.append("我已用 Python 扫描了当前数据集目录的真实文件结构：\n\n")
-            parts.append(f"```text\n{(py_res.get('stdout') or '').strip()}\n```\n\n")
-            parts.append("你可以继续让我做 **质量体检**，或在右上角「设置」接入大模型 API 后让我按你的 ManiMux 数据格式写定制分析脚本。\n")
-
+            res = self.execute_tool("run_python_analysis", {"title": "数据集结构探查", "code": code, "target_asset_id": ds_id}, ui_actions)
+            tool_calls_log.append({"name": "run_python_analysis", "result": res})
+            yield {"type": "tool_result", "name": "run_python_analysis", "result": res}
+            parts.append(f"已扫描数据集目录结构：\n```text\n{(res.get('stdout') or '').strip()}\n```\n")
         elif ds_id and any(k in low for k in ("audit", "质检", "异常", "fail", "失败", "spike", "速度", "analyze", "分析", "统计", "轨迹")):
             yield {"type": "tool_start", "name": "dataset_quality_audit", "args": {"dataset_id": ds_id}}
             run = self.workflows.run("dataset_quality_audit", ds_id)
             issues = (run.get("result") or {}).get("issues") or []
             tool_calls_log.append({"name": "dataset_quality_audit", "result": {"issues": len(issues)}})
             yield {"type": "tool_result", "name": "dataset_quality_audit", "result": {"issues": len(issues)}}
-
-            # Also run a real reproducible Python summary script on the dataset
             code = (
-                "import csv, os, statistics\n"
-                "from pathlib import Path\n"
-                "root = Path(os.environ['TARGET_ASSET_PATH'])\n"
-                "eps = sorted((root / 'episodes').iterdir()) if (root / 'episodes').is_dir() else [root]\n"
-                "print(f'Analyzed {len(eps)} episodes under {root.name}')\n"
-                "for ep in eps:\n"
-                "    fp = ep / 'signals.csv'\n"
-                "    if not fp.exists(): continue\n"
-                "    rows = list(csv.DictReader(fp.open()))\n"
-                "    if 'eef_vel' in rows[0]:\n"
-                "        vels = [float(r['eef_vel']) for r in rows]\n"
-                "        print(f'{ep.name}: steps={len(rows)}, mean_eef_vel={statistics.mean(vels):.3f}, max_eef_vel={max(vels):.3f}')\n"
+                "import csv, os, statistics\nfrom pathlib import Path\nr=Path(os.environ['TARGET_ASSET_PATH'])\n"
+                "eps=sorted((r/'episodes').iterdir()) if (r/'episodes').is_dir() else [r]\n"
+                "for ep in eps:\n  fp=ep/'signals.csv'\n  if not fp.exists(): continue\n  rows=list(csv.DictReader(fp.open()))\n"
+                "  if 'eef_vel' in rows[0]: v=[float(x['eef_vel']) for x in rows]; print(f'{ep.name}: steps={len(rows)}, mean={statistics.mean(v):.3f}, max={max(v):.3f}')\n"
             )
             yield {"type": "tool_start", "name": "run_python_analysis", "args": {"title": "Episode Velocity Summary"}}
-            py_res = self.execute_tool(
-                "run_python_analysis",
-                {"title": "Episode Velocity Summary", "code": code, "target_asset_id": ds_id},
-                ui_actions,
-            )
+            py_res = self.execute_tool("run_python_analysis", {"title": "Episode Velocity Summary", "code": code, "target_asset_id": ds_id}, ui_actions)
             tool_calls_log.append({"name": "run_python_analysis", "result": py_res})
             yield {"type": "tool_result", "name": "run_python_analysis", "result": py_res}
-
-            parts.append(f"我已对当前数据集运行了**确定性质量体检**与**可复现 Python 速度统计**：\n\n")
-            if issues:
-                parts.append(f"检测到 **{len(issues)} 处异常**：\n")
-                for it in issues[:6]:
-                    parts.append(f"- **{it['episode_id']}** (`{it['kind']}`): {it['detail']}\n")
-                first_timed = next((i for i in issues if "time_sec" in i), None)
-                if first_timed:
-                    act = {
-                        "action": "highlight_time_range",
-                        "payload": {
-                            "datasetId": ds_id,
-                            "episodeId": first_timed["episode_id"],
-                            "tStart": max(0.0, first_timed["time_sec"] - 0.5),
-                            "tEnd": first_timed["time_sec"] + 0.5,
-                        },
-                    }
-                    ui_actions.append(act)
-                    yield {"type": "ui_action", "ui_action": act}
-            else:
-                parts.append("未检测到明显丢帧或数值异常。\n")
+            parts.append(f"已完成质量体检与 Python 速度统计，检测到 **{len(issues)} 处异常**：\n")
+            for it in issues[:6]:
+                parts.append(f"- **{it['episode_id']}** (`{it['kind']}`): {it['detail']}\n")
+            first_timed = next((i for i in issues if "time_sec" in i), None)
+            if first_timed:
+                act = {"action": "highlight_time_range", "payload": {"datasetId": ds_id, "episodeId": first_timed["episode_id"], "tStart": max(0.0, first_timed["time_sec"] - 0.5), "tEnd": first_timed["time_sec"] + 0.5}}
+                ui_actions.append(act)
+                yield {"type": "ui_action", "ui_action": act}
             if py_res.get("stdout"):
-                parts.append(f"\n**Python 统计结果**（已保存为可复现 Artifact `{py_res['artifact_id']}`）：\n```text\n{py_res['stdout'].strip()}\n```\n")
-
-        # 2. Codebase / repo understanding
-        elif view == "code" or any(k in low for k in ("code", "repo", "policy", "代码", "数据流", "action chunk", "架构")):
-            repo_id = viewport.get("repoId")
-            if not repo_id:
-                repos = self.db.list_assets(kind="repo", limit=1)
-                repo_id = repos[0]["id"] if repos else None
-            if repo_id:
-                repo = self.db.get_asset(repo_id)
-                path = resolve_local_uri(repo["uri"]) if repo else None
-                if path and path.exists():
-                    outline = extract_code_outline(path, viewport.get("filePath"))
-                    tool_calls_log.append({"name": "code_outline", "result": outline})
-                    if viewport.get("filePath"):
-                        syms = ", ".join(f"`{s['name']}` (L{s['line']})" for s in outline.get("symbols", []))
-                        parts.append(
-                            f"当前文件 `{viewport['filePath']}` 的符号结构：\n- **Symbols**: {syms or '无顶层符号'}\n"
-                            f"- **Imports**: {', '.join(outline.get('imports', [])[:10])}\n"
-                        )
-                    else:
-                        rmap = outline.get("robotics_map", {})
-                        parts.append(f"已扫描仓库 **{repo['title']}**（共 {outline.get('file_count', 0)} 个文件）：\n")
-                        for role, files in rmap.items():
-                            if files:
-                                parts.append(f"- **{role}**: {', '.join(f'`{f}`' for f in files[:6])}\n")
+                parts.append(f"\n**Python 统计结果**（Artifact `{py_res['artifact_id']}`）：\n```text\n{py_res['stdout'].strip()}\n```\n")
+        elif view == "code" or any(k in low for k in ("code", "repo", "policy", "代码", "数据流", "架构")):
+            repo_id = viewport.get("repoId") or (self.db.list_assets(kind="repo", limit=1) or [{}])[0].get("id")
+            repo = self.db.get_asset(repo_id) if repo_id else None
+            path = resolve_local_uri(repo["uri"]) if repo else None
+            if repo and path and path.exists():
+                outline = extract_code_outline(path, viewport.get("filePath"))
+                tool_calls_log.append({"name": "code_outline", "result": outline})
+                if viewport.get("filePath"):
+                    syms = ", ".join(f"`{s['name']}` (L{s['line']})" for s in outline.get("symbols", []))
+                    parts.append(f"文件 `{viewport['filePath']}` 符号：{syms or '无'}\n")
                 else:
-                    parts.append("当前仓库路径不可用，请先在 Code Reader 中关联本地代码目录。")
-
-        # 3. Paper discussion
-        elif view == "papers" or any(k in low for k in ("paper", "论文", "backbone", "vla", "limitation", "benchmark")):
-            paper_id = viewport.get("paperId")
-            if not paper_id:
-                papers = self.db.list_assets(kind="paper", limit=1)
-                paper_id = papers[0]["id"] if papers else None
-            if paper_id:
-                res = self.execute_tool("read_paper_pages", {"paper_id": paper_id, "start_page": 1, "end_page": 2}, ui_actions)
-                tool_calls_log.append({"name": "read_paper_pages", "result": {"title": res.get("title")}})
+                    parts.append(f"已扫描仓库 **{repo['title']}**（{outline.get('file_count', 0)} 个文件）：\n")
+                    for role, files in outline.get("robotics_map", {}).items():
+                        if files:
+                            parts.append(f"- **{role}**: {', '.join(f'`{f}`' for f in files[:6])}\n")
+        elif view == "papers" or any(k in low for k in ("paper", "论文", "backbone", "vla", "limitation")):
+            pid = viewport.get("paperId") or (self.db.list_assets(kind="paper", limit=1) or [{}])[0].get("id")
+            if pid:
+                res = self.execute_tool("read_paper_pages", {"paper_id": pid, "start_page": 1, "end_page": 2}, ui_actions)
                 card = (res.get("card") or {}).get("fields") or {}
-                parts.append(f"基于论文 **{res.get('title', '')}** 的具身结构化信息：\n")
-                for k in ("backbone", "action_space", "action_horizon", "embodiment", "real_world_eval", "limitations"):
+                parts.append(f"论文 **{res.get('title', '')}** 核心要点：\n")
+                for k in ("backbone", "action_space", "action_horizon", "embodiment", "limitations"):
                     if card.get(k):
                         parts.append(f"- **{k}**: {card[k]}\n")
-                if viewport.get("selection"):
-                    parts.append(f"\n你当前选中的片段：`{viewport['selection'][:200]}`\n")
-            else:
-                parts.append("工作区里还没有导入论文。点击 Papers 视图的“添加论文”即可导入本地 PDF 或笔记。")
-
-        # 4. General workspace search / brainstorming
         else:
-            hits = self.db.search_assets(prompt, limit=6)
-            parts.append("当前处于 **本地离线模式（Local Heuristic Mode）**，我已检索你的工作区资产并感知当前视口：\n")
-            parts.append(f"- **当前视图**: `{view}`\n")
-            if hits:
-                parts.append("- **相关科研资产**:\n")
-                for a in hits[:5]:
-                    parts.append(f"  - `[{a['kind']}]` **{a['title']}** (`@{a['id']}`) — {a['summary'][:90]}\n")
-            parts.append(
-                "\n你可以让我：**“体检并分析当前数据集的速度异常”**、**“梳理当前代码仓的数据流”**、**“对比这篇论文的 Action Space”**；"
-                "或在右上角 **Settings** 填入 OpenAI / Anthropic / Gemini / Ollama 配置启用完整大模型深度推理与多轮头脑风暴。"
-            )
+            hits = self.db.search_assets(prompt, limit=5)
+            parts.append("当前为离线本地模式。工作区相关资产：\n")
+            for a in hits:
+                parts.append(f"- `[{a['kind']}]` **{a['title']}** (`@{a['id']}`)\n")
+            parts.append("\n点右上角「设置」切换到 **Codex CLI** 或填入模型 API 即可开启完整科研对话。")
 
         text = "".join(parts)
-        for i in range(0, len(text), 24):
-            yield {"type": "delta", "text": text[i : i + 24]}
+        for i in range(0, len(text), 32):
+            yield {"type": "delta", "text": text[i : i + 32]}
 
     async def _run_llm_provider(
-        self,
-        cfg: AppConfig,
-        history: list[dict[str, Any]],
-        user_message: str,
-        viewport: dict[str, Any],
-        tool_calls_log: list[dict[str, Any]],
-        ui_actions: list[dict[str, Any]],
+        self, cfg: AppConfig, history: list[dict[str, Any]], user_message: str,
+        viewport: dict[str, Any], tool_calls_log: list[dict[str, Any]], ui_actions: list[dict[str, Any]]
     ) -> AsyncIterator[dict[str, Any]]:
         """Unified OpenAI-compatible / Ollama / Anthropic / Gemini streaming & tool loop."""
         system_prompt = self.assemble_system_prompt(user_message, viewport, cfg)
-        messages: list[dict[str, Any]] = [{"role": "system", "content": system_prompt}]
-        for m in history[-14:]:
-            messages.append({"role": m["role"], "content": m["content"]})
+        messages: list[dict[str, Any]] = [{"role": "system", "content": system_prompt}, *({"role": m["role"], "content": m["content"]} for m in history[-14:])]
 
         if cfg.model.provider == "anthropic":
             url = (cfg.model.base_url.rstrip("/") or "https://api.anthropic.com") + "/v1/messages"
-            headers = {
-                "x-api-key": cfg.model.api_key,
-                "anthropic-version": "2023-06-01",
-                "content-type": "application/json",
-            }
-            payload = {
-                "model": cfg.model.model,
-                "max_tokens": 2048,
-                "temperature": cfg.model.temperature,
-                "system": system_prompt,
-                "messages": [m for m in messages if m["role"] != "system"],
-            }
+            headers = {"x-api-key": cfg.model.api_key, "anthropic-version": "2023-06-01", "content-type": "application/json"}
+            payload = {"model": cfg.model.model, "max_tokens": 2048, "temperature": cfg.model.temperature, "system": system_prompt, "messages": [m for m in messages if m["role"] != "system"]}
             async with httpx.AsyncClient(timeout=90.0) as client:
                 r = await client.post(url, headers=headers, json=payload)
                 r.raise_for_status()
-                data = r.json()
-                text = "".join(b.get("text", "") for b in data.get("content", []) if b.get("type") == "text")
-                yield {"type": "delta", "text": text}
+                yield {"type": "delta", "text": "".join(b.get("text", "") for b in r.json().get("content", []) if b.get("type") == "text")}
             return
 
         if cfg.model.provider == "gemini":
             base = cfg.model.base_url.rstrip("/") or "https://generativelanguage.googleapis.com/v1beta"
             url = f"{base}/models/{cfg.model.model}:generateContent?key={cfg.model.api_key}"
-            contents = [
-                {"role": "user" if m["role"] == "user" else "model", "parts": [{"text": m["content"]}]}
-                for m in messages
-                if m["role"] != "system"
-            ]
-            payload = {
-                "systemInstruction": {"parts": [{"text": system_prompt}]},
-                "contents": contents,
-                "generationConfig": {"temperature": cfg.model.temperature},
-            }
+            contents = [{"role": "user" if m["role"] == "user" else "model", "parts": [{"text": m["content"]}]} for m in messages if m["role"] != "system"]
             async with httpx.AsyncClient(timeout=90.0) as client:
-                r = await client.post(url, json=payload)
+                r = await client.post(url, json={"systemInstruction": {"parts": [{"text": system_prompt}]}, "contents": contents, "generationConfig": {"temperature": cfg.model.temperature}})
                 r.raise_for_status()
-                data = r.json()
-                cands = data.get("candidates") or []
-                text = "".join(
-                    p.get("text", "") for p in ((cands[0].get("content") or {}).get("parts") or [])
-                ) if cands else ""
-                yield {"type": "delta", "text": text}
+                cands = r.json().get("candidates") or []
+                yield {"type": "delta", "text": "".join(p.get("text", "") for p in ((cands[0].get("content") or {}).get("parts") or [])) if cands else ""}
             return
 
-        # OpenAI-compatible & Ollama (/v1/chat/completions) with multi-step tool calling
-        base = cfg.model.base_url.rstrip("/")
-        if cfg.model.provider == "ollama" and not base:
-            base = "http://127.0.0.1:11434/v1"
-        url = f"{base}/chat/completions"
-        headers = {"content-type": "application/json"}
-        if cfg.model.api_key:
-            headers["authorization"] = f"Bearer {cfg.model.api_key}"
-
+        base = cfg.model.base_url.rstrip("/") or ("http://127.0.0.1:11434/v1" if cfg.model.provider == "ollama" else "https://api.openai.com/v1")
+        headers = {"content-type": "application/json", **({"authorization": f"Bearer {cfg.model.api_key}"} if cfg.model.api_key else {})}
         async with httpx.AsyncClient(timeout=120.0) as client:
-            for _step in range(4):
-                payload: dict[str, Any] = {
-                    "model": cfg.model.model,
-                    "temperature": cfg.model.temperature,
-                    "messages": messages,
-                    "tools": TOOL_SCHEMAS,
-                }
-                resp = await client.post(url, headers=headers, json=payload)
+            for _ in range(4):
+                resp = await client.post(f"{base}/chat/completions", headers=headers, json={"model": cfg.model.model, "temperature": cfg.model.temperature, "messages": messages, "tools": TOOL_SCHEMAS})
                 resp.raise_for_status()
-                choice = (resp.json().get("choices") or [{}])[0]
-                msg = choice.get("message") or {}
+                msg = ((resp.json().get("choices") or [{}])[0]).get("message") or {}
                 tcalls = msg.get("tool_calls") or []
                 if tcalls:
                     messages.append(msg)
@@ -526,13 +579,7 @@ class RoboticsAgent:
                         yield {"type": "tool_result", "name": tname, "result": result}
                         if ui_actions:
                             yield {"type": "ui_action", "ui_action": ui_actions[-1]}
-                        messages.append(
-                            {
-                                "role": "tool",
-                                "tool_call_id": tc.get("id", new_id("tc")),
-                                "content": json.dumps(result, ensure_ascii=False)[:8000],
-                            }
-                        )
+                        messages.append({"role": "tool", "tool_call_id": tc.get("id", new_id("tc")), "content": json.dumps(result, ensure_ascii=False)[:8000]})
                     continue
                 content = msg.get("content") or ""
                 for i in range(0, len(content), 32):

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import os
+import shutil
 from pathlib import Path
 from typing import Literal
 from urllib.parse import unquote, urlparse
@@ -10,15 +11,20 @@ from urllib.parse import unquote, urlparse
 import yaml
 from pydantic import BaseModel, Field
 
-ProviderKind = Literal["local_heuristic", "openai", "anthropic", "gemini", "ollama"]
+ProviderKind = Literal["codex_cli", "local_heuristic", "openai", "anthropic", "gemini", "ollama"]
+
+
+def has_codex_cli() -> bool:
+    return shutil.which("codex") is not None
 
 
 class ModelSettings(BaseModel):
-    provider: ProviderKind = "local_heuristic"
+    provider: ProviderKind = "codex_cli" if has_codex_cli() else "local_heuristic"
     base_url: str = "https://api.openai.com/v1"
     api_key: str = ""
-    model: str = "gpt-4o-mini"
+    model: str = ""
     temperature: float = 0.2
+    codex_sandbox: Literal["read-only", "workspace-write", "danger-full-access"] = "read-only"
 
 
 class AppConfig(BaseModel):
@@ -100,7 +106,11 @@ def load_config(paths: WorkspacePaths) -> AppConfig:
         return cfg
     raw = yaml.safe_load(paths.config_path.read_text(encoding="utf-8")) or {}
     raw.setdefault("workspace_root", str(paths.root))
-    return AppConfig.model_validate(raw)
+    cfg = AppConfig.model_validate(raw)
+    if cfg.model.provider == "local_heuristic" and not cfg.model.api_key and has_codex_cli():
+        cfg.model.provider = "codex_cli"
+        save_config(paths, cfg)
+    return cfg
 
 
 def save_config(paths: WorkspacePaths, cfg: AppConfig) -> AppConfig:
@@ -117,6 +127,7 @@ def public_config_dict(cfg: AppConfig) -> dict:
     data = cfg.model_dump()
     key = data["model"].pop("api_key", "")
     data["model"]["has_api_key"] = bool(key)
+    data["model"]["codex_available"] = has_codex_cli()
     data["model"]["api_key_preview"] = (
         f"{key[:4]}...{key[-4:]}" if len(key) >= 10 else ("***" if key else "")
     )

@@ -1,22 +1,21 @@
 import { useCallback, useEffect, useState } from "react";
-import { ArrowUp, File, Folder, X } from "lucide-react";
+import { ArrowLeft, ArrowUp, File, Folder, X } from "lucide-react";
 import { api } from "./api";
 import { AgentPanel } from "./components/AgentPanel";
 import { CodeView } from "./components/CodeView";
 import { DataHubView } from "./components/DataHubView";
 import { MindView } from "./components/MindView";
-import { OverviewView } from "./components/OverviewView";
 import { PapersView } from "./components/PapersView";
 import { Sidebar } from "./components/Sidebar";
-import type { Asset, AssetLink, FsBrowseResult, PublicConfig, SkillInfo, UIAction, ViewportContext } from "./types";
+import type { Asset, FsBrowseResult, PublicConfig, SkillInfo, UIAction, ViewportContext } from "./types";
 
 export default function App() {
   const [config, setConfig] = useState<PublicConfig | null>(null);
   const [assets, setAssets] = useState<Asset[]>([]);
-  const [links, setLinks] = useState<AssetLink[]>([]);
   const [skills, setSkills] = useState<SkillInfo[]>([]);
+  const [sessions, setSessions] = useState<Array<{ id: string; title: string; updated_at: string }>>([]);
   const [sessionId, setSessionId] = useState<string | undefined>();
-  const [viewport, setViewport] = useState<ViewportContext>({ view: "overview" });
+  const [viewport, setViewport] = useState<ViewportContext>({ view: "chat" });
   const [externalPrompt, setExternalPrompt] = useState<{ text: string; seq: number } | null>(null);
 
   const [searchOpen, setSearchOpen] = useState(false);
@@ -27,18 +26,18 @@ export default function App() {
   const [createKind, setCreateKind] = useState<"dataset" | "paper" | "repo" | "note" | null>(null);
   const [activeArtifact, setActiveArtifact] = useState<Asset | null>(null);
 
-  const refreshWorkspace = useCallback(async () => {
-    const [aRes, lRes] = await Promise.all([api.listAssets(), api.listLinks()]);
+  const refreshAll = useCallback(async () => {
+    const [aRes, sRes] = await Promise.all([api.listAssets(), api.listSessions()]);
     setAssets(aRes.items);
-    setLinks(lRes.items);
+    setSessions(sRes.items);
+    setSessionId((cur) => (cur && sRes.items.some((s) => s.id === cur) ? cur : sRes.items[0]?.id));
   }, []);
 
   useEffect(() => {
     api.getConfig().then(setConfig);
     api.listSkills().then((r) => setSkills(r.items));
-    api.listSessions().then((r) => setSessionId(r.items[0]?.id));
-    refreshWorkspace();
-  }, [refreshWorkspace]);
+    refreshAll();
+  }, [refreshAll]);
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -105,87 +104,136 @@ export default function App() {
     else if (a.kind === "repo") updateViewport({ view: "code", repoId: a.id });
     else if (a.kind === "note") updateViewport({ view: "mind", noteId: a.id });
     else if (a.kind === "artifact") setActiveArtifact(a);
-    else updateViewport({ view: "overview" });
   };
 
+  const codexActive = config?.model.provider === "codex_cli" && !!config?.model.codex_available;
   const isOfflineMode =
     !config ||
     config.model.provider === "local_heuristic" ||
-    (config.model.provider !== "ollama" && !config.model.has_api_key);
+    (config.model.provider === "codex_cli" && !config.model.codex_available) ||
+    (config.model.provider !== "ollama" && config.model.provider !== "codex_cli" && !config.model.has_api_key);
+
+  const providerLabel = codexActive
+    ? `Codex CLI · ${config.model.model || "默认模型"}`
+    : isOfflineMode
+      ? "离线模式 · 点此切换"
+      : `${config?.model.provider} · ${config?.model.model}`;
+
+  const activeSession = sessions.find((s) => s.id === sessionId);
+  const deskOpen = viewport.view !== "chat";
 
   return (
     <div className="flex h-screen w-screen overflow-hidden bg-zinc-950 text-zinc-100">
       <Sidebar
         workspaceName={config?.workspace_name || "RoboDesk"}
         assets={assets}
+        sessions={sessions}
+        activeSessionId={sessionId}
         viewport={viewport}
+        providerBadge={codexActive ? "Codex CLI 已就绪" : providerLabel}
+        codexReady={!isOfflineMode}
+        onSelectSession={(id) => setSessionId(id)}
+        onNewSession={async () => {
+          const s = await api.createSession("新科研对话");
+          await refreshAll();
+          setSessionId(s.id);
+          updateViewport({ view: "chat" });
+        }}
+        onDeleteSession={async (id) => {
+          await api.deleteSession(id);
+          await refreshAll();
+        }}
         onNavigate={updateViewport}
+        onOpenArtifact={setActiveArtifact}
         onOpenSearch={() => setSearchOpen(true)}
         onOpenSettings={() => setSettingsOpen(true)}
         onOpenCreate={(k) => setCreateKind(k)}
       />
 
-      <main className="min-w-0 flex-1 overflow-hidden bg-zinc-950">
-        {viewport.view === "overview" && (
-          <OverviewView
-            assets={assets}
-            links={links}
-            isOfflineMode={isOfflineMode}
-            onNavigate={updateViewport}
-            onOpenArtifact={setActiveArtifact}
-            onOpenCreate={(k) => setCreateKind(k)}
-            onOpenSettings={() => setSettingsOpen(true)}
-            onQuickAsk={quickAsk}
-          />
-        )}
-        {viewport.view === "data" && (
-          <DataHubView
-            datasets={assets.filter((a) => a.kind === "dataset")}
-            viewport={viewport}
-            onUpdateViewport={updateViewport}
-            onRefreshAssets={refreshWorkspace}
-            onOpenCreate={() => setCreateKind("dataset")}
-            onQuickAsk={quickAsk}
-          />
-        )}
-        {viewport.view === "papers" && (
-          <PapersView
-            papers={assets.filter((a) => a.kind === "paper")}
-            viewport={viewport}
-            onUpdateViewport={updateViewport}
-            onRefreshAssets={refreshWorkspace}
-          />
-        )}
-        {viewport.view === "code" && (
-          <CodeView
-            repos={assets.filter((a) => a.kind === "repo")}
-            viewport={viewport}
-            onUpdateViewport={updateViewport}
-            onRefreshAssets={refreshWorkspace}
-          />
-        )}
-        {viewport.view === "mind" && (
-          <MindView
-            assets={assets}
-            notes={assets.filter((a) => a.kind === "note")}
-            sessionId={sessionId}
-            viewport={viewport}
-            onUpdateViewport={updateViewport}
-            onRefreshAssets={refreshWorkspace}
-          />
-        )}
-      </main>
+      {deskOpen && (
+        <main className="flex min-w-0 flex-1 flex-col overflow-hidden bg-zinc-950">
+          <div className="flex items-center justify-between border-b border-zinc-800 bg-zinc-900/50 px-4 py-2">
+            <button
+              onClick={() => updateViewport({ view: "chat" })}
+              className="inline-flex items-center gap-1.5 rounded-lg px-2.5 py-1 text-xs font-medium text-zinc-300 hover:bg-zinc-800 hover:text-white"
+            >
+              <ArrowLeft className="h-3.5 w-3.5" /> 返回全屏对话
+            </button>
+            <div className="flex gap-1">
+              {(
+                [
+                  ["data", "轨迹与数据"],
+                  ["papers", "论文"],
+                  ["code", "代码"],
+                  ["mind", "灵感与记忆"],
+                ] as const
+              ).map(([v, label]) => (
+                <button
+                  key={v}
+                  onClick={() => updateViewport({ view: v })}
+                  className={`rounded-md px-2.5 py-1 text-xs ${
+                    viewport.view === v ? "bg-sky-500/20 text-sky-300" : "text-zinc-400 hover:text-zinc-100"
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
+          </div>
+          <div className="min-h-0 flex-1 overflow-hidden">
+            {viewport.view === "data" && (
+              <DataHubView
+                datasets={assets.filter((a) => a.kind === "dataset")}
+                viewport={viewport}
+                onUpdateViewport={updateViewport}
+                onRefreshAssets={refreshAll}
+                onOpenCreate={() => setCreateKind("dataset")}
+                onQuickAsk={quickAsk}
+              />
+            )}
+            {viewport.view === "papers" && (
+              <PapersView
+                papers={assets.filter((a) => a.kind === "paper")}
+                viewport={viewport}
+                onUpdateViewport={updateViewport}
+                onRefreshAssets={refreshAll}
+              />
+            )}
+            {viewport.view === "code" && (
+              <CodeView
+                repos={assets.filter((a) => a.kind === "repo")}
+                viewport={viewport}
+                onUpdateViewport={updateViewport}
+                onRefreshAssets={refreshAll}
+              />
+            )}
+            {viewport.view === "mind" && (
+              <MindView
+                assets={assets}
+                notes={assets.filter((a) => a.kind === "note")}
+                sessionId={sessionId}
+                viewport={viewport}
+                onUpdateViewport={updateViewport}
+                onRefreshAssets={refreshAll}
+              />
+            )}
+          </div>
+        </main>
+      )}
 
       <AgentPanel
+        mode={deskOpen ? "side" : "full"}
         sessionId={sessionId}
+        sessionTitle={activeSession?.title}
         viewport={viewport}
-        providerLabel={isOfflineMode ? "离线模式 · 点此配模型" : `${config?.model.provider} · ${config?.model.model}`}
+        providerLabel={providerLabel}
         isOfflineMode={isOfflineMode}
         externalPrompt={externalPrompt}
         onSessionChange={setSessionId}
         onUIAction={handleUIAction}
-        onRefreshAssets={refreshWorkspace}
+        onRefreshAll={refreshAll}
         onOpenSettings={() => setSettingsOpen(true)}
+        onOpenMind={() => updateViewport({ view: "mind" })}
       />
 
       {searchOpen && (
@@ -225,7 +273,7 @@ export default function App() {
           onClose={() => setCreateKind(null)}
           onCreated={async (asset) => {
             setCreateKind(null);
-            await refreshWorkspace();
+            await refreshAll();
             openAsset(asset);
           }}
         />
@@ -402,7 +450,7 @@ function CreateAssetModal({
           <input
             value={title}
             onChange={(e) => setTitle(e.target.value)}
-            placeholder="显示名称（留空则自动用目录/文件名）"
+            placeholder="显示名称（留空自动命名）"
             className="w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3.5 py-2 text-sm text-zinc-100"
           />
           {kind !== "note" && (
@@ -454,13 +502,14 @@ function SettingsModal({
   const [baseUrl, setBaseUrl] = useState(config.model.base_url);
   const [model, setModel] = useState(config.model.model);
   const [apiKey, setApiKey] = useState("");
+  const [sandbox, setSandbox] = useState(config.model.codex_sandbox || "read-only");
   const [editor, setEditor] = useState(config.editor_command);
 
   const save = async (e: React.FormEvent) => {
     e.preventDefault();
     const updated = await api.updateConfig({
       editor_command: editor,
-      model: { provider, base_url: baseUrl, model, api_key: apiKey },
+      model: { provider, base_url: baseUrl, model, api_key: apiKey, codex_sandbox: sandbox },
     });
     onSaved(updated);
   };
@@ -469,61 +518,76 @@ function SettingsModal({
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
       <form onSubmit={save} className="w-full max-w-xl space-y-4 rounded-2xl border border-zinc-700 bg-zinc-900 p-6">
         <div className="flex items-center justify-between">
-          <h3 className="text-base font-semibold text-white">模型与工作台设置</h3>
+          <h3 className="text-base font-semibold text-white">大脑与工作台设置</h3>
           <button type="button" onClick={onClose} className="text-zinc-400 hover:text-white">
             <X className="h-5 w-5" />
           </button>
         </div>
         <div className="grid gap-3.5 sm:grid-cols-2">
-          <label className="space-y-1.5 text-sm">
-            <span className="text-zinc-300">大模型服务商</span>
+          <label className="space-y-1.5 text-sm sm:col-span-2">
+            <span className="text-zinc-300">Agent 大脑驱动方式</span>
             <select
               value={provider}
               onChange={(e) => setProvider(e.target.value as any)}
               className="w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2 text-zinc-100"
             >
-              <option value="local_heuristic">离线本地模式（免 Key）</option>
+              <option value="codex_cli">
+                本机 Codex CLI（免 API Key，直接读本地文件与跑分析）{config.model.codex_available ? " ✓ 已检测到" : " (未安装)"}
+              </option>
               <option value="openai">OpenAI 兼容接口（DeepSeek / SiliconFlow 等）</option>
-              <option value="anthropic">Anthropic Claude</option>
-              <option value="gemini">Google Gemini</option>
+              <option value="anthropic">Anthropic Claude API</option>
+              <option value="gemini">Google Gemini API</option>
               <option value="ollama">本地 Ollama</option>
+              <option value="local_heuristic">离线演示模式（无大模型）</option>
             </select>
           </label>
-          <label className="space-y-1.5 text-sm">
-            <span className="text-zinc-300">模型名称</span>
-            <input
-              value={model}
-              onChange={(e) => setModel(e.target.value)}
-              className="mono w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2 text-zinc-100"
-            />
-          </label>
+
+          {provider === "codex_cli" ? (
+            <>
+              <label className="space-y-1.5 text-sm">
+                <span className="text-zinc-300">Codex 权限沙箱</span>
+                <select
+                  value={sandbox}
+                  onChange={(e) => setSandbox(e.target.value as any)}
+                  className="w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2 text-zinc-100"
+                >
+                  <option value="read-only">只读模式（推荐：安全读全盘数据/代码）</option>
+                  <option value="workspace-write">工作区可写（允许写脚本/生成图表）</option>
+                  <option value="danger-full-access">完全访问（慎用）</option>
+                </select>
+              </label>
+              <label className="space-y-1.5 text-sm">
+                <span className="text-zinc-300">指定模型（留空用 Codex 默认）</span>
+                <input
+                  value={model}
+                  onChange={(e) => setModel(e.target.value)}
+                  placeholder="留空使用默认"
+                  className="mono w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2 text-zinc-100"
+                />
+              </label>
+            </>
+          ) : (
+            provider !== "local_heuristic" && (
+              <>
+                <label className="space-y-1.5 text-sm">
+                  <span className="text-zinc-300">模型名称</span>
+                  <input value={model} onChange={(e) => setModel(e.target.value)} className="mono w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2 text-zinc-100" />
+                </label>
+                <label className="space-y-1.5 text-sm">
+                  <span className="text-zinc-300">API Key {config.model.has_api_key ? `(${config.model.api_key_preview})` : ""}</span>
+                  <input type="password" value={apiKey} onChange={(e) => setApiKey(e.target.value)} placeholder="留空保持不变" className="mono w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2 text-zinc-100" />
+                </label>
+                <label className="space-y-1.5 text-sm sm:col-span-2">
+                  <span className="text-zinc-300">API Base URL</span>
+                  <input value={baseUrl} onChange={(e) => setBaseUrl(e.target.value)} className="mono w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2 text-zinc-100" />
+                </label>
+              </>
+            )
+          )}
+
           <label className="space-y-1.5 text-sm sm:col-span-2">
-            <span className="text-zinc-300">API Base URL</span>
-            <input
-              value={baseUrl}
-              onChange={(e) => setBaseUrl(e.target.value)}
-              className="mono w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2 text-zinc-100"
-            />
-          </label>
-          <label className="space-y-1.5 text-sm">
-            <span className="text-zinc-300">
-              API Key {config.model.has_api_key ? `(${config.model.api_key_preview})` : ""}
-            </span>
-            <input
-              type="password"
-              value={apiKey}
-              onChange={(e) => setApiKey(e.target.value)}
-              placeholder="留空则保持不变"
-              className="mono w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2 text-zinc-100"
-            />
-          </label>
-          <label className="space-y-1.5 text-sm">
             <span className="text-zinc-300">外部编辑器命令</span>
-            <input
-              value={editor}
-              onChange={(e) => setEditor(e.target.value)}
-              className="mono w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2 text-zinc-100"
-            />
+            <input value={editor} onChange={(e) => setEditor(e.target.value)} className="mono w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2 text-zinc-100" />
           </label>
         </div>
 
@@ -533,9 +597,7 @@ function SettingsModal({
             {skills.map((s) => (
               <div key={s.name} className="flex items-center justify-between text-sm">
                 <span className="mono font-medium text-sky-300">{s.name}</span>
-                <span className="mono rounded bg-emerald-500/15 px-2 py-0.5 text-xs text-emerald-300">
-                  {s.maturity}
-                </span>
+                <span className="mono rounded bg-emerald-500/15 px-2 py-0.5 text-xs text-emerald-300">{s.maturity}</span>
               </div>
             ))}
           </div>

@@ -21,14 +21,16 @@ def test_lttb_preserves_spike() -> None:
 
 
 def test_full_workbench_api(tmp_path: Path) -> None:
-    app = create_app(workspace_root=tmp_path / "ws", seed_demo=True)
+    app = create_app(workspace_root=tmp_path / "ws", seed_demo=True, default_provider="local_heuristic")
     client = TestClient(app)
 
-    # 1. Health, Filesystem Browser & Skills Extension Boundary
+    # 1. Health, Config (Codex CLI detection), Filesystem Browser & Skills
     h = client.get("/api/health").json()
     assert h["status"] == "ok"
     assert "generic_dir" in h["adapters"]
     assert h["skills_count"] >= 1
+    cfg = client.get("/api/config").json()
+    assert "codex_available" in cfg["model"]
 
     fs = client.get("/api/fs/browse", params={"path": str(tmp_path)}).json()
     assert fs["current"] == str(tmp_path.resolve())
