@@ -21,7 +21,7 @@ interface Props {
 
 // Original frameless flat geometric duotone icons crafted for RoboDesk
 const IdeaFlatIcon = () => (
-  <svg viewBox="0 0 36 36" className="h-9 w-9" fill="none">
+  <svg viewBox="0 0 36 36" className="h-6 w-6 shrink-0" fill="none">
     <path d="M18 4L20.8 13.2L30 16L20.8 18.8L18 28L15.2 18.8L6 16L15.2 13.2L18 4Z" fill="#F59E0B" />
     <circle cx="29" cy="8" r="3" fill="#FDE68A" />
     <circle cx="8" cy="27" r="2.5" fill="#FBBF24" fillOpacity="0.7" />
@@ -30,7 +30,7 @@ const IdeaFlatIcon = () => (
 );
 
 const TrajectoryFlatIcon = () => (
-  <svg viewBox="0 0 36 36" className="h-9 w-9" fill="none">
+  <svg viewBox="0 0 36 36" className="h-6 w-6 shrink-0" fill="none">
     <path d="M4 25C9 25 10 10 16 10C21 10 21 23 26 23C29 23 30 16 32 13" stroke="#38BDF8" strokeWidth="3" strokeLinecap="round" />
     <path d="M5 29H31" stroke="#0EA5E9" strokeOpacity="0.45" strokeWidth="2" strokeLinecap="round" />
     <circle cx="16" cy="10" r="3.5" fill="#0284C7" />
@@ -39,7 +39,7 @@ const TrajectoryFlatIcon = () => (
 );
 
 const CodeFlowFlatIcon = () => (
-  <svg viewBox="0 0 36 36" className="h-9 w-9" fill="none">
+  <svg viewBox="0 0 36 36" className="h-6 w-6 shrink-0" fill="none">
     <rect x="4" y="8" width="11" height="8" rx="2.5" fill="#10B981" />
     <rect x="21" y="8" width="11" height="8" rx="2.5" fill="#6EE7B7" />
     <rect x="12" y="21" width="12" height="8" rx="2.5" fill="#059669" />
@@ -48,7 +48,7 @@ const CodeFlowFlatIcon = () => (
 );
 
 const PaperFlatIcon = () => (
-  <svg viewBox="0 0 36 36" className="h-9 w-9" fill="none">
+  <svg viewBox="0 0 36 36" className="h-6 w-6 shrink-0" fill="none">
     <path d="M8 6C8 4.9 8.9 4 10 4H21L28 11V30C28 31.1 27.1 32 26 32H10C8.9 32 8 31.1 8 30V6Z" fill="#7C3AED" />
     <path d="M21 4V11H28L21 4Z" fill="#C4B5FD" />
     <rect x="12" y="16" width="12" height="2.4" rx="1.2" fill="#EDE9FE" />
@@ -58,26 +58,10 @@ const PaperFlatIcon = () => (
 );
 
 const STARTER_CARDS = [
-  {
-    icon: IdeaFlatIcon,
-    title: "Brainstorm Research Ideas",
-    prompt: "Brainstorm 3 publishable research ideas in Manipulation / VLA and outline the hardest experimental bottleneck for each.",
-  },
-  {
-    icon: TrajectoryFlatIcon,
-    title: "Inspect Local Robot Trajectories",
-    prompt: "Find my local robot trajectory / dataset folders, inspect their format and episode counts, and mount them onto the RoboDesk sidebar via MCP.",
-  },
-  {
-    icon: CodeFlowFlatIcon,
-    title: "Map a Local Robotics Codebase",
-    prompt: "Walk through my local robotics repository, trace the Observation -> Policy -> Action dataflow, and mount the repo onto my desk.",
-  },
-  {
-    icon: PaperFlatIcon,
-    title: "Dissect a Robotics Paper",
-    prompt: "Break down the active paper by Backbone, Action Space, Action Horizon, Real-World Eval, and Limitations, then suggest concrete follow-up experiments.",
-  },
+  { icon: IdeaFlatIcon, title: "Brainstorm Ideas", subtitle: "VLA & manipulation hypotheses", prompt: "Brainstorm 3 publishable research ideas in Manipulation / VLA and outline the hardest experimental bottleneck for each." },
+  { icon: TrajectoryFlatIcon, title: "Inspect Trajectories", subtitle: "Format, episodes & anomalies", prompt: "Find my local robot trajectory / dataset folders, inspect their format and episode counts, and mount them onto the RoboDesk sidebar via MCP." },
+  { icon: CodeFlowFlatIcon, title: "Map Robotics Code", subtitle: "Trace obs -> policy -> action", prompt: "Walk through my local robotics repository, trace the Observation -> Policy -> Action dataflow, and mount the repo onto my desk." },
+  { icon: PaperFlatIcon, title: "Dissect a Paper", subtitle: "12-dim card & next experiments", prompt: "Break down the active paper by Backbone, Action Space, Action Horizon, Real-World Eval, and Limitations, then suggest concrete follow-up experiments." },
 ];
 
 const SIDE_PROMPTS: Record<string, string[]> = {
@@ -372,30 +356,30 @@ export function AgentPanel({
         <div className={`mx-auto space-y-5 ${isFull ? "max-w-3xl" : "max-w-full"}`}>
           {messages.length === 0 && !streaming && (
             <div className="space-y-6 pt-4">
-              <div className="space-y-2">
+              <div className="space-y-1.5">
                 <h1 className={`${isFull ? "text-2xl" : "text-lg"} font-bold tracking-tight text-white`}>
                   What are we working on today?
                 </h1>
-                <p className="text-sm leading-relaxed text-zinc-300">
+                <p className="text-sm text-zinc-400">
                   {isOfflineMode
-                    ? "Running in offline demo mode. Open Settings to connect Codex CLI or an LLM API provider."
-                    : "Connected to your local Codex brain — brainstorm ideas, dissect papers, inspect codebases and robot trajectories, and let the desk stay organized automatically."}
+                    ? "Offline mode · Connect Codex CLI or an API in Settings."
+                    : "Codex CLI connected · Ideas, trajectories, repos, and papers in one desk."}
                 </p>
               </div>
-              <div className={`grid gap-3 ${isFull ? "sm:grid-cols-2" : "grid-cols-1"}`}>
+              <div className={`grid gap-2.5 ${isFull ? "sm:grid-cols-2" : "grid-cols-1"}`}>
                 {STARTER_CARDS.map((card) => {
                   const Icon = card.icon;
                   return (
                     <button
                       key={card.title}
                       onClick={() => send(card.prompt)}
-                      className="rounded-2xl border border-zinc-800 bg-zinc-900/60 p-4 text-left transition hover:border-sky-500/50 hover:bg-zinc-900"
+                      className="rounded-xl border border-zinc-800 bg-zinc-900/60 px-4 py-3 text-left transition hover:border-sky-500/50 hover:bg-zinc-900"
                     >
-                      <div className="mb-1"><Icon /></div>
-                      <div className="mt-2 text-sm font-semibold text-white">{card.title}</div>
-                      <div className="mt-1 line-clamp-2 text-xs leading-relaxed text-zinc-400">
-                        {card.prompt}
+                      <div className="flex items-center gap-2.5">
+                        <Icon />
+                        <span className="text-sm font-semibold text-white">{card.title}</span>
                       </div>
+                      <div className="mt-1.5 pl-8.5 text-xs text-zinc-400">{card.subtitle}</div>
                     </button>
                   );
                 })}
