@@ -1,8 +1,8 @@
 <p align="center">
   <picture>
-    <source media="(prefers-color-scheme: dark)" srcset="./assets/logo-dark.svg">
-    <source media="(prefers-color-scheme: light)" srcset="./assets/logo-light.svg">
-    <img alt="RoboDesk" src="./assets/logo-dark.svg" width="420">
+    <source media="(prefers-color-scheme: dark)" srcset="./assets/logo-dark.png">
+    <source media="(prefers-color-scheme: light)" srcset="./assets/logo-light.png">
+    <img alt="RoboDesk" src="./assets/logo-light.png" width="460">
   </picture>
 </p>
 
@@ -70,9 +70,9 @@ See [ARCHITECTURE.md](./ARCHITECTURE.md) for module contracts and extension prot
 
 ```text
 RoboDesk/
-├── assets/                          # Minimalist dark/light vector logos
-│   ├── logo-dark.svg
-│   └── logo-light.svg
+├── assets/                          # Minimalist frameless dark/light robot-head logos
+│   ├── logo-dark.png
+│   └── logo-light.png
 ├── robodesk/                        # Python core backend (FastAPI + SQLite + uv)
 │   ├── main.py                      # HTTP/SSE API, filesystem browser, idle sleep loop, SPA host
 │   ├── config.py                    # Workspace settings, Codex CLI auto-detect, consolidator config
