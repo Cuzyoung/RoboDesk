@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 460 276" width="460" height="276" fill="none">
+  <defs>
+    <linearGradient id="bg3" x1="0" y1="0" x2="0" y2="276" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#1C1C1E"/>
+      <stop offset="100%" stop-color="#121214"/>
+    </linearGradient>
+  </defs>
+  <rect x="0.5" y="0.5" width="459" height="275" rx="22" fill="url(#bg3)" stroke="#2C2C2E"/>
+
+  <text x="28" y="38" fill="#BF5AF2" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', sans-serif" font-size="11" font-weight="600" letter-spacing="0.8">UNIFIED DESK</text>
+  <text x="28" y="66" fill="#F5F5F7" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Inter', sans-serif" font-size="22" font-weight="600" letter-spacing="-0.4">Papers, Code &amp; Mind Maps</text>
+  <text x="28" y="88" fill="#86868B" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', sans-serif" font-size="13">12-dim paper cards, AST code maps, Markmap &amp; PTY shell.</text>
+
+  <!-- Left: Interactive Mind Map miniature -->
+  <rect x="28" y="108" width="218" height="142" rx="14" fill="#0B0B0D" stroke="#2C2C2E"/>
+  <path d="M98 179 C122 179, 122 142, 148 142" stroke="#2997FF" stroke-width="1.6"/>
+  <path d="M98 179 L148 179" stroke="#BF5AF2" stroke-width="1.6"/>
+  <path d="M98 179 C122 179, 122 216, 148 216" stroke="#30D158" stroke-width="1.6"/>
+  <rect x="40" y="166" width="58" height="26" rx="8" fill="#1C1C1E" stroke="#3A3A3C"/>
+  <text x="52" y="183" fill="#F5F5F7" font-family="-apple-system, sans-serif" font-size="11" font-weight="600">VLA</text>
+  <rect x="148" y="130" width="84" height="24" rx="7" fill="#2997FF" fill-opacity="0.14"/>
+  <text x="158" y="146" fill="#64D2FF" font-family="-apple-system, sans-serif" font-size="10.5">Dataflow</text>
+  <rect x="148" y="167" width="84" height="24" rx="7" fill="#BF5AF2" fill-opacity="0.16"/>
+  <text x="158" y="183" fill="#DA8FFF" font-family="-apple-system, sans-serif" font-size="10.5">12-Dim Card</text>
+  <rect x="148" y="204" width="84" height="24" rx="7" fill="#30D158" fill-opacity="0.14"/>
+  <text x="158" y="220" fill="#30D158" font-family="-apple-system, sans-serif" font-size="10.5">Hypothesis</text>
+
+  <!-- Right top: Code role pills -->
+  <rect x="258" y="108" width="174" height="66" rx="14" fill="#0B0B0D" stroke="#2C2C2E"/>
+  <text x="272" y="128" fill="#86868B" font-family="ui-monospace, Menlo, monospace" font-size="10">AST · ROBOTICS ROLES</text>
+  <rect x="272" y="138" width="46" height="22" rx="6" fill="#1C1C1E" stroke="#2C2C2E"/>
+  <text x="281" y="153" fill="#30D158" font-family="ui-monospace, Menlo, monospace" font-size="10">policy</text>
+  <rect x="324" y="138" width="38" height="22" rx="6" fill="#1C1C1E" stroke="#2C2C2E"/>
+  <text x="332" y="153" fill="#2997FF" font-family="ui-monospace, Menlo, monospace" font-size="10">data</text>
+  <rect x="368" y="138" width="50" height="22" rx="6" fill="#1C1C1E" stroke="#2C2C2E"/>
+  <text x="376" y="153" fill="#D1D1D6" font-family="ui-monospace, Menlo, monospace" font-size="10">config</text>
+
+  <!-- Right bottom: Built-in PTY terminal -->
+  <rect x="258" y="184" width="174" height="66" rx="14" fill="#0B0B0D" stroke="#2C2C2E"/>
+  <text x="272" y="204" fill="#86868B" font-family="ui-monospace, Menlo, monospace" font-size="10">TERMINAL · Ctrl+`</text>
+  <text x="272" y="227" fill="#30D158" font-family="ui-monospace, Menlo, monospace" font-size="11">$</text>
+  <text x="285" y="227" fill="#F5F5F7" font-family="ui-monospace, Menlo, monospace" font-size="11">nvidia-smi</text>
+  <rect x="358" y="216" width="6" height="13" rx="1" fill="#2997FF"/>
+</svg>

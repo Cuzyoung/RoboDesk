@@ -1,0 +1,41 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 460 276" width="460" height="276" fill="none">
+  <defs>
+    <linearGradient id="bg1" x1="0" y1="0" x2="0" y2="276" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#1C1C1E"/>
+      <stop offset="100%" stop-color="#121214"/>
+    </linearGradient>
+  </defs>
+  <rect x="0.5" y="0.5" width="459" height="275" rx="22" fill="url(#bg1)" stroke="#2C2C2E"/>
+
+  <text x="28" y="38" fill="#2997FF" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', sans-serif" font-size="11" font-weight="600" letter-spacing="0.8">AGENTIC CORE</text>
+  <text x="28" y="66" fill="#F5F5F7" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Inter', sans-serif" font-size="22" font-weight="600" letter-spacing="-0.4">Multi-CLI &amp; Slash Commands</text>
+  <text x="28" y="88" fill="#86868B" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', sans-serif" font-size="13">Switch Codex CLI, Claude Code, model, and effort inline.</text>
+
+  <!-- Minimal floating "/" command popover -->
+  <rect x="28" y="110" width="248" height="82" rx="12" fill="#0B0B0D" stroke="#2C2C2E"/>
+  <rect x="35" y="117" width="234" height="22" rx="6" fill="#2997FF" fill-opacity="0.16"/>
+  <text x="44" y="132" fill="#2997FF" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11" font-weight="600">/effort xhigh</text>
+  <text x="150" y="132" fill="#A1A1A6" font-family="-apple-system, sans-serif" font-size="10.5">Reasoning level</text>
+  <text x="44" y="156" fill="#D1D1D6" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">/cli claude</text>
+  <text x="150" y="156" fill="#6E6E73" font-family="-apple-system, sans-serif" font-size="10.5">Switch local CLI</text>
+  <text x="44" y="179" fill="#D1D1D6" font-family="ui-monospace, SFMono-Regular, Menlo, monospace" font-size="11">/sandbox</text>
+  <text x="150" y="179" fill="#6E6E73" font-family="-apple-system, sans-serif" font-size="10.5">read-only · write</text>
+
+  <!-- Right MCP & Skills badge stack -->
+  <rect x="290" y="110" width="142" height="82" rx="12" fill="#0B0B0D" stroke="#2C2C2E"/>
+  <text x="304" y="131" fill="#86868B" font-family="-apple-system, sans-serif" font-size="10" font-weight="600" letter-spacing="0.5">NATIVE PROTOCOL</text>
+  <text x="304" y="152" fill="#F5F5F7" font-family="ui-monospace, Menlo, monospace" font-size="12" font-weight="600">11 MCP Tools</text>
+  <text x="304" y="170" fill="#30D158" font-family="ui-monospace, Menlo, monospace" font-size="11">8 Domain Skills</text>
+  <text x="304" y="185" fill="#6E6E73" font-family="ui-monospace, Menlo, monospace" font-size="10">POST /mcp</text>
+
+  <!-- Bottom composer pill bar -->
+  <rect x="28" y="206" width="404" height="44" rx="12" fill="#0B0B0D" stroke="#2C2C2E"/>
+  <circle cx="44" cy="228" r="3.5" fill="#30D158"/>
+  <text x="54" y="232" fill="#F5F5F7" font-family="-apple-system, sans-serif" font-size="11.5" font-weight="500">Codex CLI</text>
+  <rect x="122" y="216" width="84" height="24" rx="7" fill="#1C1C1E" stroke="#2C2C2E"/>
+  <text x="133" y="232" fill="#FF9F0A" font-family="-apple-system, sans-serif" font-size="11" font-weight="500">Effort: xhigh</text>
+  <rect x="214" y="216" width="76" height="24" rx="7" fill="#1C1C1E" stroke="#2C2C2E"/>
+  <text x="225" y="232" fill="#A1A1A6" font-family="-apple-system, sans-serif" font-size="11">read-only</text>
+  <rect x="384" y="215" width="38" height="26" rx="8" fill="#2997FF"/>
+  <path d="M398 228H408M404 224L408 228L404 232" stroke="#FFFFFF" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+</svg>

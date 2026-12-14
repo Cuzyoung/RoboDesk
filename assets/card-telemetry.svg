@@ -1,0 +1,44 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 460 276" width="460" height="276" fill="none">
+  <defs>
+    <linearGradient id="bg2" x1="0" y1="0" x2="0" y2="276" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#1C1C1E"/>
+      <stop offset="100%" stop-color="#121214"/>
+    </linearGradient>
+    <linearGradient id="waveFill" x1="0" y1="140" x2="0" y2="236" gradientUnits="userSpaceOnUse">
+      <stop offset="0%" stop-color="#2997FF" stop-opacity="0.22"/>
+      <stop offset="100%" stop-color="#2997FF" stop-opacity="0"/>
+    </linearGradient>
+  </defs>
+  <rect x="0.5" y="0.5" width="459" height="275" rx="22" fill="url(#bg2)" stroke="#2C2C2E"/>
+
+  <text x="28" y="38" fill="#30D158" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', sans-serif" font-size="11" font-weight="600" letter-spacing="0.8">DATA ENGINE</text>
+  <text x="28" y="66" fill="#F5F5F7" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Inter', sans-serif" font-size="22" font-weight="600" letter-spacing="-0.4">60fps Robotics Telemetry</text>
+  <text x="28" y="88" fill="#86868B" font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Text', 'Inter', sans-serif" font-size="13">In-place trajectory inspection, LTTB plots, and quality audits.</text>
+
+  <!-- Telemetry Canvas Miniature -->
+  <rect x="28" y="108" width="404" height="142" rx="14" fill="#0B0B0D" stroke="#2C2C2E"/>
+
+  <!-- Top channel pills -->
+  <rect x="40" y="118" width="56" height="20" rx="6" fill="#2997FF" fill-opacity="0.16"/>
+  <text x="50" y="132" fill="#2997FF" font-family="ui-monospace, Menlo, monospace" font-size="10" font-weight="600">eef_vel</text>
+  <rect x="102" y="118" width="56" height="20" rx="6" fill="#30D158" fill-opacity="0.14"/>
+  <text x="111" y="132" fill="#30D158" font-family="ui-monospace, Menlo, monospace" font-size="10" font-weight="600">gripper</text>
+  <text x="378" y="132" fill="#6E6E73" font-family="ui-monospace, Menlo, monospace" font-size="10">100 Hz</text>
+
+  <!-- Subtle grid hairlines -->
+  <line x1="40" y1="168" x2="420" y2="168" stroke="#1E1E22" stroke-width="1"/>
+  <line x1="40" y1="202" x2="420" y2="202" stroke="#1E1E22" stroke-width="1"/>
+  <line x1="40" y1="234" x2="420" y2="234" stroke="#1E1E22" stroke-width="1"/>
+
+  <!-- Anomaly highlight window -->
+  <rect x="242" y="144" width="44" height="94" rx="6" fill="#FF9F0A" fill-opacity="0.14" stroke="#FF9F0A" stroke-opacity="0.45" stroke-dasharray="3 3"/>
+  <text x="248" y="158" fill="#FF9F0A" font-family="ui-monospace, Menlo, monospace" font-size="9.5" font-weight="600">spike</text>
+
+  <!-- Smooth LTTB velocity waveform with spike -->
+  <path d="M40 226 C85 224, 110 206, 150 202 C185 198, 215 210, 245 208 L260 156 L272 204 C310 202, 345 214, 420 222 L420 236 L40 236 Z" fill="url(#waveFill)"/>
+  <path d="M40 226 C85 224, 110 206, 150 202 C185 198, 215 210, 245 208 L260 156 L272 204 C310 202, 345 214, 420 222" stroke="#2997FF" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"/>
+  <circle cx="260" cy="156" r="3.5" fill="#FF9F0A"/>
+
+  <!-- Gripper closure curve -->
+  <path d="M40 176 L175 176 C205 176, 215 224, 245 224 L420 224" stroke="#30D158" stroke-width="1.8" stroke-linecap="round" stroke-opacity="0.85"/>
+</svg>
