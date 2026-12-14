@@ -1,0 +1,15 @@
+name: research-mindmap
+category: mind
+capabilities:
+  - mindmap_synthesis
+  - hypothesis_structuring
+  - roadmap_pruning
+tags:
+  - mindmap
+  - brainstorming
+  - idea
+documentation:
+  entry: SKILL.md
+validation:
+  level: L4
+  status: verified

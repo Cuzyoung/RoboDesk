@@ -1,0 +1,19 @@
+name: trajectory-diagnostics
+category: data
+capabilities:
+  - dataset_schema_inspection
+  - anomaly_detection
+  - gripper_phase_analysis
+tags:
+  - trajectory
+  - dataset
+  - manimux
+  - lerobot
+  - hdf5
+documentation:
+  entry: SKILL.md
+scripts:
+  - scripts/inspect_traj.py
+validation:
+  level: L4
+  status: verified

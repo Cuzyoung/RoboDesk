@@ -61,7 +61,7 @@ def create_app(workspace_root: Path | str | None = None, seed_demo: bool = True,
     workspace = WorkspaceManager(paths, db, adapters, memory)
     if seed_demo:
         workspace.seed_demo_if_empty()
-    mcp = RoboDeskMCPServer(db, workspace, memory, workflows)
+    mcp = RoboDeskMCPServer(db, workspace, memory, workflows, skills=skills)
     agent = RoboticsAgent(paths, db, adapters, skills, runner, memory, workflows, lambda: cfg_box["cfg"], workspace=workspace, mcp_server=mcp)
 
     @asynccontextmanager

@@ -1,0 +1,17 @@
+name: experiment-analysis
+category: analysis
+capabilities:
+  - success_rate_ci
+  - latency_percentiles
+  - ablation_comparison
+tags:
+  - experiment
+  - evaluation
+  - statistics
+documentation:
+  entry: SKILL.md
+scripts:
+  - scripts/compare_runs.py
+validation:
+  level: L4
+  status: verified

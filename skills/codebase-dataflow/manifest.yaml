@@ -1,0 +1,16 @@
+name: codebase-dataflow
+category: code
+capabilities:
+  - repo_role_mapping
+  - tensor_contract_audit
+  - control_loop_tracing
+tags:
+  - code
+  - repo
+  - policy
+  - dataflow
+documentation:
+  entry: SKILL.md
+validation:
+  level: L4
+  status: verified

@@ -40,7 +40,8 @@ def test_full_workbench_api(tmp_path: Path) -> None:
     assert fs["current"] == str(tmp_path.resolve())
 
     skills = client.get("/api/skills").json()["items"]
-    assert any(s["name"] == "robotics-research-core" for s in skills)
+    skill_names = {s["name"] for s in skills}
+    assert {"robotics-research-core", "trajectory-diagnostics", "paper-dissection", "codebase-dataflow", "research-mindmap", "memory-and-pitfalls", "experiment-analysis", "skill-builder"}.issubset(skill_names)
 
     # 2. Seeded unified asset graph & instant FTS5 search
     assets = client.get("/api/assets").json()["items"]
@@ -147,7 +148,10 @@ def test_full_workbench_api(tmp_path: Path) -> None:
     assert init_res["result"]["serverInfo"]["name"] == "robodesk"
     tools_res = client.post("/mcp", json={"jsonrpc": "2.0", "id": 2, "method": "tools/list"}).json()
     tool_names = {t["name"] for t in tools_res["result"]["tools"]}
-    assert {"robodesk_register_asset", "robodesk_create_note", "robodesk_recall_memory"}.issubset(tool_names)
+    assert {"robodesk_register_asset", "robodesk_create_note", "robodesk_recall_memory", "robodesk_inspect_dataset", "robodesk_read_paper", "robodesk_map_repo", "robodesk_save_prior", "robodesk_list_skills"}.issubset(tool_names)
+    sk_call = client.post("/mcp", json={"jsonrpc": "2.0", "id": 21, "method": "tools/call", "params": {"name": "robodesk_list_skills", "arguments": {"name": "trajectory-diagnostics"}}}).json()
+    assert sk_call["result"].get("isError") is not True and "inspect_traj.py" in sk_call["result"]["content"][0]["text"]
+    assert client.post("/mcp", json={"jsonrpc": "2.0", "id": 22, "method": "tools/call", "params": {"name": "robodesk_map_repo", "arguments": {"repo_id": repo_id}}}).json()["result"].get("isError") is not True
 
     # Code-enforced guard: MCP must refuse mounting RoboDesk's own framework repo
     fw_root = str(Path(__file__).resolve().parent.parent)

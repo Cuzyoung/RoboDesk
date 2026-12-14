@@ -1,0 +1,15 @@
+name: paper-dissection
+category: literature
+capabilities:
+  - paper_card_extraction
+  - baseline_comparison
+  - limitation_audit
+tags:
+  - paper
+  - vla
+  - literature
+documentation:
+  entry: SKILL.md
+validation:
+  level: L4
+  status: verified

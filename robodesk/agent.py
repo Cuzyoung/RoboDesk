@@ -71,22 +71,18 @@ class RoboticsAgent:
         self.workspace = workspace
         self.mcp_server = mcp_server
 
-    def assemble_system_prompt(
-        self, query: str, viewport: dict[str, Any], cfg: AppConfig
-    ) -> str:
-        matched_skills = self.skills.match_skills(query, cfg.research_directions)
-        skills_block = "\n\n".join(
-            f"### Skill: {s.name} ({s.maturity})\n{s.instructions[:1600]}"
-            for s in matched_skills
-        )
+    def assemble_system_prompt(self, query: str, viewport: dict[str, Any], cfg: AppConfig) -> str:
+        all_skills = self.skills.list_skills()
+        catalog = "\n".join(f"- `{s.name}` ({s.maturity}, {s.category}): {s.description}" for s in all_skills)
+        matched = self.skills.match_skills(query, cfg.research_directions)[:2]
+        active_block = "\n\n".join(f"### Active Skill: {s.name} ({s.maturity})\n{s.instructions[:1400]}" for s in matched)
         mem = self.memory.read_memory()[:2400]
-        vp_json = json.dumps(viewport or {}, ensure_ascii=False)
         base_prompt = load_prompt("robotics_agent", "You are RoboDesk, a deeply technical Embodied AI & Robotics research assistant.")
         return (
-            f"{base_prompt}\n\n"
-            f"## Active UI Viewport Context\n```json\n{vp_json}\n```\n\n"
+            f"{base_prompt}\n\n## Active UI Viewport Context\n```json\n{json.dumps(viewport or {}, ensure_ascii=False)}\n```\n\n"
             f"## Durable Research Memory\n{mem}\n\n"
-            f"## Loaded Domain Skills\n{skills_block or 'None'}\n"
+            f"## Available RoboDesk Skills (call `robodesk_list_skills(name=...)` to load any on demand)\n{catalog or 'None'}\n\n"
+            f"{active_block}\n"
         )
 
     def execute_tool(

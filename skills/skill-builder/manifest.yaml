@@ -1,0 +1,15 @@
+name: skill-builder
+category: meta
+capabilities:
+  - repo_skill_synthesis
+  - maturity_classification
+  - smoke_test_generation
+tags:
+  - skill
+  - plugin
+  - integration
+documentation:
+  entry: SKILL.md
+validation:
+  level: L3
+  status: verified

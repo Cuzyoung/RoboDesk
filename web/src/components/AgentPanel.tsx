@@ -474,16 +474,16 @@ export function AgentPanel({
                   <MemoryHitBar hits={m.memory_hits} />
                 )}
                 {m.tool_calls && m.tool_calls.length > 0 && (
-                  <div className="mb-3 flex flex-wrap gap-1.5">
-                    {m.tool_calls.map((tc, i) => (
-                      <span
-                        key={i}
-                        className="mono inline-flex items-center gap-1 rounded-md bg-zinc-800 px-2 py-0.5 text-xs text-emerald-300"
-                      >
-                        <Terminal className="h-3 w-3" /> {tc.name}
-                      </span>
-                    ))}
-                  </div>
+                  <details className="mb-3 rounded-lg border border-zinc-800/80 bg-zinc-950/60 px-2.5 py-1.5 text-xs text-zinc-400">
+                    <summary className="cursor-pointer select-none list-none font-medium text-zinc-400 hover:text-zinc-200">
+                      <span className="inline-flex items-center gap-1.5"><Terminal className="h-3 w-3 text-emerald-400" /> Used {m.tool_calls.length} tool{m.tool_calls.length > 1 ? "s" : ""} (click to inspect)</span>
+                    </summary>
+                    <div className="mt-2 flex flex-wrap gap-1.5">
+                      {m.tool_calls.map((tc, i) => (
+                        <span key={i} className="mono rounded bg-zinc-900 px-2 py-0.5 text-[11px] text-emerald-300">{tc.name}</span>
+                      ))}
+                    </div>
+                  </details>
                 )}
                 {m.role === "user" ? (
                   <div className="whitespace-pre-wrap">{m.content}</div>
