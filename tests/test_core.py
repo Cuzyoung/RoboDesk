@@ -117,8 +117,15 @@ def test_full_workbench_api(tmp_path: Path) -> None:
     fb = client.post(f"/api/memory/entries/{added['id']}/feedback", json={"delta": 1}).json()
     assert fb["feedback"] == 1
 
+    # Rate assistant message low with a correction note -> sleep consolidation turns it into a profile constraint
+    msgs = client.get(f"/api/chat/sessions/{sess}/messages").json()["items"]
+    asst_id = next(m["id"] for m in reversed(msgs) if m["role"] == "assistant")
+    rated = client.post(f"/api/chat/messages/{asst_id}/rate", json={"rating": 1, "note": "回答必须先检查夹爪坐标系"}).json()
+    assert rated["rating"] == 1
+
     sleep = client.post("/api/memory/sleep-now").json()
-    assert sleep["status"] in ("completed", "nothing_new")
+    assert sleep["status"] == "completed"
+    assert any("夹爪坐标系" in e["content"] for e in client.get("/api/memory/pack").json()["entries"])
 
     exported = client.get("/api/memory/export")
     assert exported.status_code == 200 and len(exported.content) > 100

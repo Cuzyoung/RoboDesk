@@ -125,6 +125,8 @@ class Database:
                 "ALTER TABLE sessions ADD COLUMN external_thread_id TEXT",
                 "ALTER TABLE messages ADD COLUMN memory_hits_json TEXT DEFAULT '[]'",
                 "ALTER TABLE messages ADD COLUMN consolidated INTEGER DEFAULT 0",
+                "ALTER TABLE messages ADD COLUMN rating INTEGER DEFAULT 0",
+                "ALTER TABLE messages ADD COLUMN feedback_note TEXT DEFAULT ''",
             ):
                 try:
                     conn.execute(ddl)
@@ -382,15 +384,28 @@ class Database:
                     "viewport": json.loads(r["viewport_json"] or "{}"), "tool_calls": json.loads(r["tool_calls_json"] or "[]"),
                     "ui_actions": json.loads(r["ui_actions_json"] or "[]"),
                     "memory_hits": json.loads(r["memory_hits_json"] or "[]") if "memory_hits_json" in r.keys() else [],
+                    "rating": r["rating"] if "rating" in r.keys() else 0,
+                    "feedback_note": r["feedback_note"] if "feedback_note" in r.keys() else "",
                     "created_at": r["created_at"],
                 }
                 for r in rows
             ]
 
+    def rate_message(self, message_id: str, rating: int, note: str = "") -> dict[str, Any] | None:
+        clamped = max(0, min(5, int(rating)))
+        with self.connect() as conn:
+            cur = conn.execute(
+                "UPDATE messages SET rating=?, feedback_note=?, consolidated=0 WHERE id=?",
+                (clamped, note.strip()[:300], message_id),
+            )
+            if cur.rowcount == 0:
+                return None
+            return {"id": message_id, "rating": clamped, "feedback_note": note.strip()[:300]}
+
     def list_unconsolidated_messages(self, limit: int = 200) -> list[dict[str, Any]]:
         with self.connect() as conn:
             rows = conn.execute(
-                "SELECT id, session_id, role, content, viewport_json, created_at FROM messages WHERE COALESCE(consolidated, 0) = 0 ORDER BY created_at ASC LIMIT ?",
+                "SELECT id, session_id, role, content, viewport_json, COALESCE(rating, 0) AS rating, COALESCE(feedback_note, '') AS feedback_note, created_at FROM messages WHERE COALESCE(consolidated, 0) = 0 ORDER BY created_at ASC LIMIT ?",
                 (limit,),
             ).fetchall()
             return [dict(r) for r in rows]

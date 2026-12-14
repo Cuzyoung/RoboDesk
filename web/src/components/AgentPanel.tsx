@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { BookMarked, Bot, Brain, Code2, Database, Eye, FileText, Send, Settings, Terminal, ThumbsDown, ThumbsUp } from "lucide-react";
+import { BookMarked, Bot, Brain, Code2, Database, Eye, FileText, Send, Settings, Star, Terminal, ThumbsDown, ThumbsUp } from "lucide-react";
 import { api } from "../api";
 import type { ChatMessage, MemoryHit, UIAction, ViewportContext } from "../types";
 
@@ -135,6 +135,65 @@ function MemoryHitBar({ hits }: { hits: MemoryHit[] }) {
               </div>
             </div>
           ))}
+    </div>
+  );
+}
+
+function MessageRatingBar({ msg, onRated }: { msg: ChatMessage; onRated: (rating: number, note: string) => void }) {
+  const [rating, setRating] = useState(msg.rating || 0);
+  const [note, setNote] = useState(msg.feedback_note || "");
+  const [showNote, setShowNote] = useState(false);
+
+  const pick = async (r: number) => {
+    setRating(r);
+    setShowNote(r <= 2);
+    await api.rateMessage(msg.id, r, note);
+    onRated(r, note);
+  };
+
+  const saveNote = async (e: React.FormEvent) => {
+    e.preventDefault();
+    await api.rateMessage(msg.id, rating || 2, note);
+    onRated(rating || 2, note);
+    setShowNote(false);
+  };
+
+  return (
+    <div className="mt-3 border-t border-zinc-800/80 pt-2">
+      <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-zinc-400">
+        <div className="inline-flex items-center gap-1">
+          <span className="mr-1 text-zinc-500">给回答打分:</span>
+          {[1, 2, 3, 4, 5].map((s) => (
+            <button key={s} onClick={() => pick(s)} title={`${s} 星`} className="p-0.5 hover:scale-110">
+              <Star className={`h-3.5 w-3.5 ${s <= rating ? "fill-amber-400 text-amber-400" : "text-zinc-600 hover:text-zinc-300"}`} />
+            </button>
+          ))}
+          {rating > 0 && (
+            <span className="ml-1.5 text-amber-300">
+              {rating <= 2 ? "已标低分（闲时总结将学习纠偏）" : rating >= 4 ? "已标高分（优先沉淀）" : `${rating}★`}
+            </span>
+          )}
+        </div>
+        {rating > 0 && !showNote && (
+          <button onClick={() => setShowNote(true)} className="text-zinc-500 hover:text-zinc-200">
+            {note ? `纠偏：${note.slice(0, 24)}` : "+ 写一句原因"}
+          </button>
+        )}
+      </div>
+      {showNote && (
+        <form onSubmit={saveNote} className="mt-2 flex gap-2">
+          <input
+            autoFocus
+            value={note}
+            onChange={(e) => setNote(e.target.value)}
+            placeholder="哪里不好？写一句让今晚 DeepSeek 记住（回车保存）..."
+            className="flex-1 rounded-lg border border-zinc-700 bg-zinc-950 px-2.5 py-1 text-xs text-zinc-100 focus:border-amber-500 focus:outline-none"
+          />
+          <button type="submit" className="rounded-lg bg-amber-500 px-2.5 py-1 text-xs font-semibold text-zinc-950">
+            保存
+          </button>
+        </form>
+      )}
     </div>
   );
 }
@@ -336,7 +395,17 @@ export function AgentPanel({
                 {m.role === "user" ? (
                   <div className="whitespace-pre-wrap">{m.content}</div>
                 ) : (
-                  <FormattedText text={m.content} />
+                  <>
+                    <FormattedText text={m.content} />
+                    <MessageRatingBar
+                      msg={m}
+                      onRated={(r, n) =>
+                        setMessages((prev) =>
+                          prev.map((x) => (x.id === m.id ? { ...x, rating: r, feedback_note: n } : x))
+                        )
+                      }
+                    />
+                  </>
                 )}
               </div>
             </div>

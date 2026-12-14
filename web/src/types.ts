@@ -116,6 +116,8 @@ export interface ChatMessage {
   tool_calls?: Array<{ name: string; args?: any; result?: any }>;
   ui_actions?: UIAction[];
   memory_hits?: MemoryHit[];
+  rating?: number;
+  feedback_note?: string;
   created_at: string;
 }
 

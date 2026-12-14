@@ -542,6 +542,13 @@ def create_app(
     def session_messages(session_id: str) -> dict[str, Any]:
         return {"items": db.list_messages(session_id)}
 
+    @app.post("/api/chat/messages/{message_id}/rate")
+    def rate_chat_message(message_id: str, payload: dict[str, Any]) -> dict[str, Any]:
+        updated = db.rate_message(message_id, int(payload.get("rating", 0)), str(payload.get("note") or ""))
+        if not updated:
+            raise HTTPException(status_code=404, detail="Message not found")
+        return updated
+
     @app.post("/api/chat/stream")
     async def chat_stream(req: ChatStreamReq):
         sid = req.session_id

@@ -138,6 +138,11 @@ export const api = {
     req<{ deleted: boolean }>(`/api/chat/sessions/${sessionId}`, { method: "DELETE" }),
   sessionMessages: (sessionId: string) =>
     req<{ items: ChatMessage[] }>(`/api/chat/sessions/${sessionId}/messages`),
+  rateMessage: (messageId: string, rating: number, note = "") =>
+    req<{ id: string; rating: number; feedback_note: string }>(`/api/chat/messages/${messageId}/rate`, {
+      method: "POST",
+      body: JSON.stringify({ rating, note }),
+    }),
 
   async streamChat(
     sessionId: string | undefined,

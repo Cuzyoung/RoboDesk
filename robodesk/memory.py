@@ -256,12 +256,20 @@ class MemoryService:
             cc = cfg.consolidator
 
             if cc.api_key or "127.0.0.1" in cc.base_url or "localhost" in cc.base_url:
-                transcript = "\n".join(f"[{m['role']}] {m['content'][:700]}" for m in msgs[-60:])
+                def _fmt(m: dict[str, Any]) -> str:
+                    r = int(m.get("rating") or 0)
+                    tag = f" [用户评分:{r}/5★" + (f" 纠偏:{m['feedback_note']}" if m.get("feedback_note") else "") + "]" if r else ""
+                    return f"[{m['role']}{tag}] {m['content'][:700]}"
+
+                transcript = "\n".join(_fmt(m) for m in msgs[-60:])
                 exist_brief = "\n".join(f"- ({e['domain']}) {e['title']}" for e in existing[:40])
                 prompt = (
                     "你是具身智能科研记忆整理助手。请阅读以下今天未整理的对话，提取值得长期记住的个人科研先验、硬件/数据/训练习惯、以及遇到并解决过的坑。\n"
-                    "要求：1) 剥离具体机器绝对路径，保证可跨机器迁移；2) 避免和已有条目重复，若补充已有条目请复用其 title；3) 只输出严格 JSON：\n"
-                    '{"summary": "一句话总结今天沉淀", "operations": [{"domain": "pitfall|hardware_robot|data_pipeline|vla_training|sim_real|papers_ideas|profile", "title": "简短标题", "triggers": ["关键词1", "关键词2"], "content": "具体先验/现象", "fix": "若为踩坑则写已验证解法，否则空字符串"}]}\n\n'
+                    "重要评分原则：\n"
+                    "- 高分回答(4-5★)：视为正样本，优先提炼其中有价值的结论、分析方式与领域先验；\n"
+                    "- 低分回答(1-2★)：视为负样本，严禁把低分回答里的错误结论当正确知识保存！相反，必须结合用户的纠偏说明，提炼成 profile（回答约束/偏好）或 pitfall（以后绝不能再犯的避坑规则）；\n"
+                    "- 剥离本机绝对路径以支持跨机迁移，避免和已有条目重复。只输出严格 JSON：\n"
+                    '{"summary": "一句话总结今天沉淀", "operations": [{"domain": "pitfall|hardware_robot|data_pipeline|vla_training|sim_real|papers_ideas|profile", "title": "简短标题", "triggers": ["关键词1", "关键词2"], "content": "具体先验/现象", "fix": "若为踩坑或差评纠偏则写正确做法，否则空字符串"}]}\n\n'
                     f"## 已有记忆\n{exist_brief or '(无)'}\n\n## 今日对话\n{transcript}"
                 )
                 headers = {"content-type": "application/json", **({"authorization": f"Bearer {cc.api_key}"} if cc.api_key else {})}
@@ -281,6 +289,12 @@ class MemoryService:
             else:
                 # Offline structured fallback when no DeepSeek/cheap API key is configured yet
                 for msg in msgs[-25:]:
+                    rating = int(msg.get("rating") or 0)
+                    if rating in (1, 2):
+                        note = (msg.get("feedback_note") or "").strip()
+                        if note:
+                            ops.append({"domain": "profile", "title": f"纠偏偏好：{note[:36]}", "triggers": re.findall(r"[A-Za-z0-9_]{3,}|[\u4e00-\u9fff]{2,}", note)[:4] or ["偏好"], "content": f"历史回答被评为 {rating}/5★，用户明确要求：{note}", "fix": note})
+                        continue
                     for ln in [x.strip("-*• ") for x in msg["content"].splitlines() if len(x.strip()) >= 24]:
                         low = ln.lower()
                         dom = None
