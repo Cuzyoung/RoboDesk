@@ -140,6 +140,63 @@ def create_app(workspace_root: Path | str | None = None, seed_demo: bool = True)
             "skills_count": len(skills.list_skills()),
         }
 
+    @app.get("/api/fs/browse")
+    def browse_fs(path: str | None = None, mode: str = "dir") -> dict[str, Any]:
+        """Local directory/file picker so users never have to type raw paths."""
+        target = Path(path).expanduser().resolve() if path else Path.home().resolve()
+        if not target.exists() or not target.is_dir():
+            target = Path.home().resolve()
+        shortcuts = []
+        for label, p in [
+            ("Home", Path.home()),
+            ("Workspace", paths.root),
+            ("Desktop", Path.home() / "Desktop"),
+            ("Downloads", Path.home() / "Downloads"),
+            ("Documents", Path.home() / "Documents"),
+        ]:
+            if p.exists() and p.is_dir():
+                shortcuts.append({"label": label, "path": str(p.resolve())})
+        dirs, files = [], []
+        try:
+            for item in sorted(target.iterdir(), key=lambda x: x.name.lower()):
+                if item.name.startswith("."):
+                    continue
+                if item.is_dir():
+                    hints: list[str] = []
+                    try:
+                        sub_names = [c.name.lower() for c in list(item.iterdir())[:40]]
+                        if ".git" in sub_names or (item / ".git").exists():
+                            hints.append("git")
+                        if any(n.endswith((".h5", ".hdf5")) for n in sub_names):
+                            hints.append("hdf5")
+                        if any(n.endswith((".mp4", ".webm", ".mov", ".avi")) for n in sub_names):
+                            hints.append("video")
+                        if any(n.endswith((".csv", ".npz", ".npy", ".parquet", ".mcap", ".pkl")) for n in sub_names):
+                            hints.append("data")
+                        if any(n.endswith(".pdf") for n in sub_names):
+                            hints.append("pdf")
+                    except OSError:
+                        pass
+                    dirs.append({"name": item.name, "path": str(item), "hints": hints})
+                elif mode == "file" or item.suffix.lower() in (".pdf", ".md", ".h5", ".hdf5", ".mp4", ".csv", ".npz"):
+                    files.append(
+                        {
+                            "name": item.name,
+                            "path": str(item),
+                            "ext": item.suffix.lower(),
+                            "size_kb": round(item.stat().st_size / 1024, 1),
+                        }
+                    )
+        except PermissionError:
+            pass
+        return {
+            "current": str(target),
+            "parent": str(target.parent) if target.parent != target else None,
+            "shortcuts": shortcuts,
+            "dirs": dirs[:200],
+            "files": files[:150],
+        }
+
     @app.get("/api/config")
     def get_config() -> dict[str, Any]:
         return public_config_dict(cfg_box["cfg"])

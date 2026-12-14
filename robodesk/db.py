@@ -151,54 +151,22 @@ class Database:
         )
 
     def create_asset(
-        self,
-        kind: str,
-        title: str,
-        *,
-        asset_id: str | None = None,
-        project_id: str | None = None,
-        uri: str | None = None,
-        summary: str = "",
-        tags: list[str] | None = None,
-        meta: dict[str, Any] | None = None,
-        body: str = "",
+        self, kind: str, title: str, *, asset_id: str | None = None, project_id: str | None = None,
+        uri: str | None = None, summary: str = "", tags: list[str] | None = None,
+        meta: dict[str, Any] | None = None, body: str = "",
     ) -> dict[str, Any]:
         if kind not in ASSET_KINDS:
             raise ValueError(f"Unsupported asset kind: {kind}")
-        now = utc_now()
-        aid = asset_id or new_id(kind[:3])
+        now, aid = utc_now(), asset_id or new_id(kind[:3])
         asset = {
-            "id": aid,
-            "kind": kind,
-            "project_id": project_id,
-            "title": title,
-            "uri": uri,
-            "summary": summary,
-            "tags": tags or [],
-            "meta": meta or {},
-            "body": body,
-            "created_at": now,
-            "updated_at": now,
+            "id": aid, "kind": kind, "project_id": project_id, "title": title, "uri": uri,
+            "summary": summary, "tags": tags or [], "meta": meta or {}, "body": body,
+            "created_at": now, "updated_at": now,
         }
         with self.connect() as conn:
             conn.execute(
-                """
-                INSERT INTO assets (id, kind, project_id, title, uri, summary, tags_json, meta_json, body, created_at, updated_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-                """,
-                (
-                    aid,
-                    kind,
-                    project_id,
-                    title,
-                    uri,
-                    summary,
-                    json.dumps(asset["tags"], ensure_ascii=False),
-                    json.dumps(asset["meta"], ensure_ascii=False),
-                    body,
-                    now,
-                    now,
-                ),
+                "INSERT INTO assets (id, kind, project_id, title, uri, summary, tags_json, meta_json, body, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+                (aid, kind, project_id, title, uri, summary, json.dumps(asset["tags"], ensure_ascii=False), json.dumps(asset["meta"], ensure_ascii=False), body, now, now),
             )
             self._sync_fts(conn, asset)
         return asset
@@ -361,135 +329,61 @@ class Database:
             return dict(row) if row else None
 
     def append_message(
-        self,
-        session_id: str,
-        role: str,
-        content: str,
-        *,
-        viewport: dict[str, Any] | None = None,
-        tool_calls: list[dict[str, Any]] | None = None,
+        self, session_id: str, role: str, content: str, *,
+        viewport: dict[str, Any] | None = None, tool_calls: list[dict[str, Any]] | None = None,
         ui_actions: list[dict[str, Any]] | None = None,
     ) -> dict[str, Any]:
-        mid = new_id("msg")
-        now = utc_now()
+        mid, now = new_id("msg"), utc_now()
         with self.connect() as conn:
             conn.execute(
-                """
-                INSERT INTO messages (id, session_id, role, content, viewport_json, tool_calls_json, ui_actions_json, created_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?)
-                """,
-                (
-                    mid,
-                    session_id,
-                    role,
-                    content,
-                    json.dumps(viewport or {}, ensure_ascii=False),
-                    json.dumps(tool_calls or [], ensure_ascii=False),
-                    json.dumps(ui_actions or [], ensure_ascii=False),
-                    now,
-                ),
+                "INSERT INTO messages (id, session_id, role, content, viewport_json, tool_calls_json, ui_actions_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
+                (mid, session_id, role, content, json.dumps(viewport or {}, ensure_ascii=False), json.dumps(tool_calls or [], ensure_ascii=False), json.dumps(ui_actions or [], ensure_ascii=False), now),
             )
             conn.execute("UPDATE sessions SET updated_at = ? WHERE id = ?", (now, session_id))
         return {
-            "id": mid,
-            "session_id": session_id,
-            "role": role,
-            "content": content,
-            "viewport": viewport or {},
-            "tool_calls": tool_calls or [],
-            "ui_actions": ui_actions or [],
-            "created_at": now,
+            "id": mid, "session_id": session_id, "role": role, "content": content,
+            "viewport": viewport or {}, "tool_calls": tool_calls or [], "ui_actions": ui_actions or [], "created_at": now,
         }
 
     def list_messages(self, session_id: str, limit: int = 120) -> list[dict[str, Any]]:
         with self.connect() as conn:
-            rows = conn.execute(
-                "SELECT * FROM messages WHERE session_id = ? ORDER BY created_at ASC LIMIT ?",
-                (session_id, limit),
-            ).fetchall()
+            rows = conn.execute("SELECT * FROM messages WHERE session_id = ? ORDER BY created_at ASC LIMIT ?", (session_id, limit)).fetchall()
             return [
                 {
-                    "id": r["id"],
-                    "session_id": r["session_id"],
-                    "role": r["role"],
-                    "content": r["content"],
-                    "viewport": json.loads(r["viewport_json"] or "{}"),
-                    "tool_calls": json.loads(r["tool_calls_json"] or "[]"),
-                    "ui_actions": json.loads(r["ui_actions_json"] or "[]"),
-                    "created_at": r["created_at"],
+                    "id": r["id"], "session_id": r["session_id"], "role": r["role"], "content": r["content"],
+                    "viewport": json.loads(r["viewport_json"] or "{}"), "tool_calls": json.loads(r["tool_calls_json"] or "[]"),
+                    "ui_actions": json.loads(r["ui_actions_json"] or "[]"), "created_at": r["created_at"],
                 }
                 for r in rows
             ]
 
-    # --- Workflow Runs ---
-
     def upsert_workflow_run(
-        self,
-        run_id: str,
-        workflow: str,
-        target_id: str | None,
-        status: str,
-        progress: float,
-        message: str = "",
-        result: dict[str, Any] | None = None,
+        self, run_id: str, workflow: str, target_id: str | None, status: str,
+        progress: float, message: str = "", result: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         now = utc_now()
         with self.connect() as conn:
-            existing = conn.execute(
-                "SELECT created_at FROM workflow_runs WHERE id = ?", (run_id,)
-            ).fetchone()
+            existing = conn.execute("SELECT created_at FROM workflow_runs WHERE id = ?", (run_id,)).fetchone()
             created_at = existing["created_at"] if existing else now
             conn.execute(
-                """
-                INSERT INTO workflow_runs (id, workflow, target_id, status, progress, message, result_json, created_at, updated_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
-                ON CONFLICT(id) DO UPDATE SET
-                    status=excluded.status,
-                    progress=excluded.progress,
-                    message=excluded.message,
-                    result_json=excluded.result_json,
-                    updated_at=excluded.updated_at
-                """,
-                (
-                    run_id,
-                    workflow,
-                    target_id,
-                    status,
-                    progress,
-                    message,
-                    json.dumps(result or {}, ensure_ascii=False),
-                    created_at,
-                    now,
-                ),
+                "INSERT INTO workflow_runs (id, workflow, target_id, status, progress, message, result_json, created_at, updated_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO UPDATE SET "
+                "status=excluded.status, progress=excluded.progress, message=excluded.message, result_json=excluded.result_json, updated_at=excluded.updated_at",
+                (run_id, workflow, target_id, status, progress, message, json.dumps(result or {}, ensure_ascii=False), created_at, now),
             )
         return {
-            "id": run_id,
-            "workflow": workflow,
-            "target_id": target_id,
-            "status": status,
-            "progress": progress,
-            "message": message,
-            "result": result or {},
-            "created_at": created_at,
-            "updated_at": now,
+            "id": run_id, "workflow": workflow, "target_id": target_id, "status": status,
+            "progress": progress, "message": message, "result": result or {}, "created_at": created_at, "updated_at": now,
         }
 
     def list_workflow_runs(self, limit: int = 30) -> list[dict[str, Any]]:
         with self.connect() as conn:
-            rows = conn.execute(
-                "SELECT * FROM workflow_runs ORDER BY updated_at DESC LIMIT ?", (limit,)
-            ).fetchall()
+            rows = conn.execute("SELECT * FROM workflow_runs ORDER BY updated_at DESC LIMIT ?", (limit,)).fetchall()
             return [
                 {
-                    "id": r["id"],
-                    "workflow": r["workflow"],
-                    "target_id": r["target_id"],
-                    "status": r["status"],
-                    "progress": r["progress"],
-                    "message": r["message"],
-                    "result": json.loads(r["result_json"] or "{}"),
-                    "created_at": r["created_at"],
-                    "updated_at": r["updated_at"],
+                    "id": r["id"], "workflow": r["workflow"], "target_id": r["target_id"], "status": r["status"],
+                    "progress": r["progress"], "message": r["message"], "result": json.loads(r["result_json"] or "{}"),
+                    "created_at": r["created_at"], "updated_at": r["updated_at"],
                 }
                 for r in rows
             ]

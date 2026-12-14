@@ -52,6 +52,16 @@ export interface EpisodeSummary {
   fps: number;
   channels: string[];
   cameras: string[];
+  camera_meta?: Array<{ name: string; filename: string; is_video: boolean }>;
+  files?: string[];
+}
+
+export interface FsBrowseResult {
+  current: string;
+  parent: string | null;
+  shortcuts: Array<{ label: string; path: string }>;
+  dirs: Array<{ name: string; path: string; hints: string[] }>;
+  files: Array<{ name: string; path: string; ext: string; size_kb: number }>;
 }
 
 export interface SignalSeries {

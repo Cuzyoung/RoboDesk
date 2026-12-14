@@ -24,11 +24,14 @@ def test_full_workbench_api(tmp_path: Path) -> None:
     app = create_app(workspace_root=tmp_path / "ws", seed_demo=True)
     client = TestClient(app)
 
-    # 1. Health & Skills Extension Boundary
+    # 1. Health, Filesystem Browser & Skills Extension Boundary
     h = client.get("/api/health").json()
     assert h["status"] == "ok"
     assert "generic_dir" in h["adapters"]
     assert h["skills_count"] >= 1
+
+    fs = client.get("/api/fs/browse", params={"path": str(tmp_path)}).json()
+    assert fs["current"] == str(tmp_path.resolve())
 
     skills = client.get("/api/skills").json()["items"]
     assert any(s["name"] == "robotics-research-core" for s in skills)

@@ -64,8 +64,8 @@ export function SignalCanvas({
       ctx.lineTo(padL + plotW, y);
       ctx.stroke();
     }
-    ctx.fillStyle = "#71717a";
-    ctx.font = "11px ui-monospace, monospace";
+    ctx.fillStyle = "#a1a1aa";
+    ctx.font = "12px ui-monospace, monospace";
     for (let i = 0; i <= 5; i++) {
       const t = tMin + ((tMax - tMin) * i) / 5;
       const x = toX(t);
@@ -164,13 +164,13 @@ export function SignalCanvas({
             </span>
           ))}
         </div>
-        <span className="mono text-[11px] text-zinc-500">
-          {hoverT !== null ? `t = ${hoverT.toFixed(3)}s` : "Drag to select window · 60fps LTTB Canvas"}
+        <span className="mono text-xs text-zinc-400">
+          {hoverT !== null ? `t = ${hoverT.toFixed(3)}s` : "拖动框选局部放大 · 60fps LTTB Canvas"}
         </span>
       </div>
       <canvas
         ref={canvasRef}
-        className="h-56 w-full cursor-crosshair rounded-lg border border-zinc-800"
+        className="h-64 w-full cursor-crosshair rounded-xl border border-zinc-800"
         onMouseMove={(e) => {
           const t = xToTime(e.clientX);
           setHoverT(t);

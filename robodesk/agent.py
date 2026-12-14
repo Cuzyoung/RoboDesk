@@ -17,132 +17,27 @@ from .extensions import DataAdapterRegistry, ExecutionRunner, SkillRegistry
 from .memory import MemoryService
 from .workflows import WorkflowEngine
 
+def _tool(name: str, desc: str, props: dict[str, Any], required: list[str]) -> dict[str, Any]:
+    return {"type": "function", "function": {"name": name, "description": desc, "parameters": {"type": "object", "properties": props, "required": required}}}
+
+
 TOOL_SCHEMAS = [
-    {
-        "type": "function",
-        "function": {
-            "name": "search_workspace",
-            "description": "Search papers, datasets, repos, notes, and artifacts in RoboDesk.",
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "query": {"type": "string"},
-                    "kind": {"type": "string", "enum": ["project", "dataset", "paper", "repo", "note", "artifact"]},
-                },
-                "required": ["query"],
-            },
-        },
-    },
-    {
-        "type": "function",
-        "function": {
-            "name": "inspect_dataset",
-            "description": "Inspect a dataset's semantic card, episodes, and signal statistics.",
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "dataset_id": {"type": "string"},
-                    "episode_id": {"type": "string"},
-                },
-                "required": ["dataset_id"],
-            },
-        },
-    },
-    {
-        "type": "function",
-        "function": {
-            "name": "run_python_analysis",
-            "description": "Run a self-contained Python analysis script in a local sandbox and save its outputs as a reproducible Artifact.",
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "title": {"type": "string"},
-                    "code": {"type": "string"},
-                    "target_asset_id": {"type": "string"},
-                },
-                "required": ["title", "code"],
-            },
-        },
-    },
-    {
-        "type": "function",
-        "function": {
-            "name": "read_repo_file",
-            "description": "Read a slice of a file inside a registered local repository.",
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "repo_id": {"type": "string"},
-                    "rel_path": {"type": "string"},
-                    "start_line": {"type": "integer", "default": 1},
-                    "end_line": {"type": "integer", "default": 180},
-                },
-                "required": ["repo_id", "rel_path"],
-            },
-        },
-    },
-    {
-        "type": "function",
-        "function": {
-            "name": "search_repo",
-            "description": "Search code inside a registered local repository.",
-            "parameters": {
-                "type": "object",
-                "properties": {"repo_id": {"type": "string"}, "query": {"type": "string"}},
-                "required": ["repo_id", "query"],
-            },
-        },
-    },
-    {
-        "type": "function",
-        "function": {
-            "name": "read_paper_pages",
-            "description": "Read extracted text pages and Robotics Paper Card of a registered paper.",
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "paper_id": {"type": "string"},
-                    "start_page": {"type": "integer", "default": 1},
-                    "end_page": {"type": "integer", "default": 3},
-                },
-                "required": ["paper_id"],
-            },
-        },
-    },
-    {
-        "type": "function",
-        "function": {
-            "name": "create_note",
-            "description": "Create a Research Mind note/idea card and link it to assets.",
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "title": {"type": "string"},
-                    "body": {"type": "string"},
-                    "tags": {"type": "array", "items": {"type": "string"}},
-                },
-                "required": ["title", "body"],
-            },
-        },
-    },
-    {
-        "type": "function",
-        "function": {
-            "name": "trigger_ui_action",
-            "description": "Drive the center workbench UI (open asset, highlight episode time range, or jump to code line).",
-            "parameters": {
-                "type": "object",
-                "properties": {
-                    "action": {
-                        "type": "string",
-                        "enum": ["navigate", "highlight_time_range", "open_artifact", "jump_to_code"],
-                    },
-                    "payload": {"type": "object"},
-                },
-                "required": ["action", "payload"],
-            },
-        },
-    },
+    _tool("search_workspace", "Search papers, datasets, repos, notes, and artifacts in RoboDesk.",
+          {"query": {"type": "string"}, "kind": {"type": "string", "enum": ["project", "dataset", "paper", "repo", "note", "artifact"]}}, ["query"]),
+    _tool("inspect_dataset", "Inspect a dataset's semantic card, episodes, and signal statistics.",
+          {"dataset_id": {"type": "string"}, "episode_id": {"type": "string"}}, ["dataset_id"]),
+    _tool("run_python_analysis", "Run a self-contained Python analysis script in a local sandbox and save outputs as an Artifact.",
+          {"title": {"type": "string"}, "code": {"type": "string"}, "target_asset_id": {"type": "string"}}, ["title", "code"]),
+    _tool("read_repo_file", "Read a slice of a file inside a registered local repository.",
+          {"repo_id": {"type": "string"}, "rel_path": {"type": "string"}, "start_line": {"type": "integer"}, "end_line": {"type": "integer"}}, ["repo_id", "rel_path"]),
+    _tool("search_repo", "Search code inside a registered local repository.",
+          {"repo_id": {"type": "string"}, "query": {"type": "string"}}, ["repo_id", "query"]),
+    _tool("read_paper_pages", "Read extracted text pages and Robotics Paper Card of a registered paper.",
+          {"paper_id": {"type": "string"}, "start_page": {"type": "integer"}, "end_page": {"type": "integer"}}, ["paper_id"]),
+    _tool("create_note", "Create a Research Mind note/idea card and link it to assets.",
+          {"title": {"type": "string"}, "body": {"type": "string"}, "tags": {"type": "array", "items": {"type": "string"}}}, ["title", "body"]),
+    _tool("trigger_ui_action", "Drive the center workbench UI (open asset, highlight episode time range, or jump to code line).",
+          {"action": {"type": "string", "enum": ["navigate", "highlight_time_range", "open_artifact", "jump_to_code"]}, "payload": {"type": "object"}}, ["action", "payload"]),
 ]
 
 
@@ -386,13 +281,36 @@ class RoboticsAgent:
         view = viewport.get("view", "overview")
         parts: list[str] = []
 
-        # 1. Dataset audit / anomaly / trajectory analysis
+        # 1. Dataset structure probe & quality audit
         ds_id = viewport.get("datasetId")
-        if not ds_id and any(k in low for k in ("data", "dataset", "episode", "轨迹", "数据", "异常", "spike", "速度", "质检")):
+        if not ds_id and any(k in low for k in ("data", "dataset", "episode", "轨迹", "数据", "异常", "spike", "速度", "质检", "结构", "格式", "manimux")):
             datasets = self.db.list_assets(kind="dataset", limit=1)
             ds_id = datasets[0]["id"] if datasets else None
 
-        if ds_id and any(k in low for k in ("audit", "质检", "异常", "fail", "失败", "spike", "速度", "analyze", "分析", "统计", "轨迹")):
+        if ds_id and any(k in low for k in ("结构", "格式", "探查", "里面", "有什么", "manimux", "format", "structure", "inspect")):
+            probe_code = (
+                "import os\nfrom collections import Counter\nfrom pathlib import Path\n"
+                "root = Path(os.environ['TARGET_ASSET_PATH'])\n"
+                "files = [p for p in root.rglob('*') if p.is_file() and not any(x.startswith('.') for x in p.parts)]\n"
+                "exts = Counter(p.suffix.lower() or '(none)' for p in files)\n"
+                "print(f'目录: {root}')\n"
+                "print(f'文件总数: {len(files)} | 格式分布: {dict(exts.most_common(10))}')\n"
+                "for p in sorted(files)[:15]:\n"
+                "    print(f'  - {p.relative_to(root)} ({p.stat().st_size/1024:.1f} KB)')\n"
+            )
+            yield {"type": "tool_start", "name": "run_python_analysis", "args": {"title": "数据集结构探查"}}
+            py_res = self.execute_tool(
+                "run_python_analysis",
+                {"title": "数据集结构探查", "code": probe_code, "target_asset_id": ds_id},
+                ui_actions,
+            )
+            tool_calls_log.append({"name": "run_python_analysis", "result": py_res})
+            yield {"type": "tool_result", "name": "run_python_analysis", "result": py_res}
+            parts.append("我已用 Python 扫描了当前数据集目录的真实文件结构：\n\n")
+            parts.append(f"```text\n{(py_res.get('stdout') or '').strip()}\n```\n\n")
+            parts.append("你可以继续让我做 **质量体检**，或在右上角「设置」接入大模型 API 后让我按你的 ManiMux 数据格式写定制分析脚本。\n")
+
+        elif ds_id and any(k in low for k in ("audit", "质检", "异常", "fail", "失败", "spike", "速度", "analyze", "分析", "统计", "轨迹")):
             yield {"type": "tool_start", "name": "dataset_quality_audit", "args": {"dataset_id": ds_id}}
             run = self.workflows.run("dataset_quality_audit", ds_id)
             issues = (run.get("result") or {}).get("issues") or []

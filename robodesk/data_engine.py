@@ -15,7 +15,10 @@ from fastapi.responses import FileResponse, StreamingResponse
 
 from .extensions import DataAdapterRegistry
 
-MEDIA_EXTS = {".mp4", ".webm", ".mov", ".png", ".jpg", ".jpeg", ".svg"}
+VIDEO_EXTS = {".mp4", ".webm", ".mov", ".avi", ".mkv"}
+IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".svg"}
+MEDIA_EXTS = VIDEO_EXTS | IMAGE_EXTS
+DATA_EXTS = {".csv", ".json", ".npz", ".npy", ".parquet", ".pkl", ".mcap", ".bag"}
 SIGNAL_FILES = ("signals.csv", "trajectory.csv", "signals.json", "signals.npz")
 
 
@@ -57,94 +60,141 @@ def lttb_downsample(
     return [round(float(x), 5) for x in sampled_x], [round(float(y), 5) for y in sampled_y]
 
 
-def _load_table_signals(ep_dir: Path) -> tuple[np.ndarray, dict[str, np.ndarray]]:
-    """Load timestamp + numeric channel arrays from CSV, JSON, or NPZ."""
-    for name in SIGNAL_FILES:
-        fp = ep_dir / name
-        if not fp.exists():
+def _extract_array_channels(mapping: dict[str, Any]) -> dict[str, np.ndarray]:
+    channels: dict[str, np.ndarray] = {}
+    for k, raw in mapping.items():
+        if k in ("timestamp", "t"):
             continue
-        if fp.suffix == ".csv":
-            with fp.open("r", encoding="utf-8", newline="") as f:
-                rows = list(csv.DictReader(f))
-            if not rows:
-                return np.array([]), {}
-            cols = list(rows[0].keys())
-            t_col = next((c for c in cols if c.lower() in ("t", "time", "timestamp", "ts")), None)
-            channels: dict[str, np.ndarray] = {}
-            for col in cols:
-                if col == t_col:
-                    continue
-                vals = []
-                numeric = True
-                for r in rows:
-                    try:
-                        vals.append(float(r[col]))
-                    except (TypeError, ValueError):
-                        numeric = False
-                        break
-                if numeric:
-                    channels[col] = np.asarray(vals, dtype=np.float64)
-            ts = (
-                np.asarray([float(r[t_col]) for r in rows], dtype=np.float64)
-                if t_col
-                else np.arange(len(rows), dtype=np.float64)
-            )
-            return ts, channels
-        if fp.suffix == ".json":
+        arr = np.asarray(raw)
+        if arr.dtype.kind not in ("i", "u", "f") or arr.size == 0:
+            continue
+        if arr.ndim == 1:
+            channels[k] = arr.astype(np.float64)
+        elif arr.ndim == 2 and arr.shape[1] <= 16:
+            for j in range(min(arr.shape[1], 8)):
+                channels[f"{k}[{j}]"] = arr[:, j].astype(np.float64)
+    return channels
+
+
+def _load_single_signal_file(fp: Path) -> tuple[np.ndarray, dict[str, np.ndarray]]:
+    """Load timestamp + numeric channel arrays from a single CSV, JSON, NPZ, or NPY file."""
+    suf = fp.suffix.lower()
+    if suf == ".csv":
+        with fp.open("r", encoding="utf-8", newline="") as f:
+            rows = list(csv.DictReader(f))
+        if not rows:
+            return np.array([]), {}
+        cols = [c for c in rows[0].keys() if c]
+        t_col = next((c for c in cols if c.lower() in ("t", "time", "timestamp", "ts")), None)
+        channels: dict[str, np.ndarray] = {}
+        for col in cols:
+            if col == t_col:
+                continue
+            try:
+                channels[col] = np.asarray([float(r[col]) for r in rows], dtype=np.float64)
+            except (TypeError, ValueError):
+                continue
+        ts = np.asarray([float(r[t_col]) for r in rows], dtype=np.float64) if t_col else np.arange(len(rows), dtype=np.float64)
+        return ts, channels
+    if suf == ".json":
+        try:
             data = json.loads(fp.read_text(encoding="utf-8"))
-            ts = np.asarray(data.get("timestamp") or data.get("t") or [], dtype=np.float64)
-            channels = {
-                k: np.asarray(v, dtype=np.float64)
-                for k, v in (data.get("channels") or data).items()
-                if k not in ("timestamp", "t") and isinstance(v, list)
-            }
-            if len(ts) == 0 and channels:
-                first = next(iter(channels.values()))
-                ts = np.arange(len(first), dtype=np.float64)
-            return ts, channels
-        if fp.suffix == ".npz":
-            npz = np.load(fp)
-            ts = (
-                np.asarray(npz["timestamp"], dtype=np.float64)
-                if "timestamp" in npz
-                else np.array([])
-            )
-            channels = {
-                k: np.asarray(npz[k], dtype=np.float64).reshape(-1)
-                for k in npz.files
-                if k != "timestamp" and npz[k].ndim == 1
-            }
-            if len(ts) == 0 and channels:
-                ts = np.arange(len(next(iter(channels.values()))), dtype=np.float64)
-            return ts, channels
+        except Exception:
+            return np.array([]), {}
+        if not isinstance(data, dict):
+            return np.array([]), {}
+        src = data.get("channels") if isinstance(data.get("channels"), dict) else data
+        channels = _extract_array_channels({k: v for k, v in src.items() if isinstance(v, list)})
+        ts = np.asarray(data.get("timestamp") or data.get("t") or [], dtype=np.float64)
+        if len(ts) == 0 and channels:
+            ts = np.arange(len(next(iter(channels.values()))), dtype=np.float64)
+        return ts, channels
+    if suf == ".npz":
+        npz = np.load(fp, allow_pickle=False)
+        channels = _extract_array_channels({k: npz[k] for k in npz.files})
+        ts = np.asarray(npz["timestamp"], dtype=np.float64).reshape(-1) if "timestamp" in npz else np.array([])
+        if len(ts) == 0 and channels:
+            ts = np.arange(len(next(iter(channels.values()))), dtype=np.float64)
+        return ts, channels
+    if suf == ".npy":
+        channels = _extract_array_channels({fp.stem: np.load(fp, allow_pickle=False)})
+        ts = np.arange(len(next(iter(channels.values()))), dtype=np.float64) if channels else np.array([])
+        return ts, channels
+    return np.array([]), {}
+
+
+def _load_table_signals(ep_path: Path) -> tuple[np.ndarray, dict[str, np.ndarray]]:
+    """Load signals from an episode directory or single trajectory file."""
+    if ep_path.is_file():
+        return _load_single_signal_file(ep_path)
+    for name in SIGNAL_FILES:
+        fp = ep_path / name
+        if fp.exists():
+            ts, ch = _load_single_signal_file(fp)
+            if ch:
+                return ts, ch
+    for fp in sorted(ep_path.iterdir()):
+        if fp.is_file() and fp.suffix.lower() in (".csv", ".npz", ".npy", ".json") and fp.name != "meta.json":
+            ts, ch = _load_single_signal_file(fp)
+            if ch:
+                return ts, ch
     return np.array([]), {}
 
 
 class GenericDirAdapter:
-    """Built-in adapter for local directories of episode folders (CSV/JSON/NPZ + media)."""
+    """Flexible adapter for local robotics trajectory directories (CSV/JSON/NPZ/NPY/Video/nested)."""
 
     name = "generic_dir"
     priority = 50
+
+    def _has_episode_files(self, d: Path) -> bool:
+        try:
+            for p in d.iterdir():
+                if p.is_file() and (p.suffix.lower() in MEDIA_EXTS or p.suffix.lower() in DATA_EXTS):
+                    if p.name != "dataset_card.yaml":
+                        return True
+        except OSError:
+            return False
+        return False
 
     def _find_episode_dirs(self, path: Path) -> list[Path]:
         if not path.is_dir():
             return []
         ep_root = path / "episodes" if (path / "episodes").is_dir() else path
-        dirs = [
-            d
-            for d in sorted(ep_root.iterdir())
-            if d.is_dir()
-            and not d.name.startswith(".")
-            and (
-                any((d / s).exists() for s in SIGNAL_FILES)
-                or any(p.suffix.lower() in MEDIA_EXTS for p in d.iterdir() if p.is_file())
-            )
+        found: list[Path] = []
+        for d in sorted(ep_root.iterdir()):
+            if not d.is_dir() or d.name.startswith("."):
+                continue
+            if self._has_episode_files(d):
+                found.append(d)
+            else:
+                for sub in sorted(d.iterdir()):
+                    if sub.is_dir() and not sub.name.startswith(".") and self._has_episode_files(sub):
+                        found.append(sub)
+                        if len(found) >= 300:
+                            return found
+        if found:
+            return found
+        # Flat directory of trajectory or video files: treat each file as an episode
+        flat = [
+            p
+            for p in sorted(ep_root.iterdir())
+            if p.is_file()
+            and not p.name.startswith(".")
+            and p.name not in ("meta.json", "dataset_card.yaml")
+            and (p.suffix.lower() in DATA_EXTS or p.suffix.lower() in VIDEO_EXTS)
         ]
-        if dirs:
-            return dirs
-        if any((path / s).exists() for s in SIGNAL_FILES):
+        if flat:
+            return flat[:300]
+        if self._has_episode_files(path):
             return [path]
         return []
+
+    def _ep_id(self, root: Path, entry: Path) -> str:
+        if entry == root:
+            return root.name
+        rel = entry.relative_to(root / "episodes" if (root / "episodes").is_dir() and (root / "episodes") in entry.parents else root)
+        return rel.as_posix().replace("/", "__")
 
     def probe(self, path: Path) -> float:
         if not path.exists():
@@ -157,31 +207,50 @@ class GenericDirAdapter:
             return 0.2
         return 0.0
 
-    def _episode_summary(self, ep_dir: Path) -> dict[str, Any]:
-        meta_file = ep_dir / "meta.json"
-        meta = json.loads(meta_file.read_text(encoding="utf-8")) if meta_file.exists() else {}
-        ts, channels = _load_table_signals(ep_dir)
-        cameras = sorted(
-            p.stem for p in ep_dir.iterdir() if p.is_file() and p.suffix.lower() in MEDIA_EXTS
+    def _episode_summary(self, root: Path, entry: Path) -> dict[str, Any]:
+        ep_id = self._ep_id(root, entry)
+        meta: dict[str, Any] = {}
+        if entry.is_dir() and (entry / "meta.json").exists():
+            try:
+                meta = json.loads((entry / "meta.json").read_text(encoding="utf-8"))
+            except Exception:
+                meta = {}
+        ts, channels = _load_table_signals(entry)
+        media_files = (
+            sorted(p for p in entry.iterdir() if p.is_file() and p.suffix.lower() in MEDIA_EXTS)
+            if entry.is_dir()
+            else ([entry] if entry.suffix.lower() in MEDIA_EXTS else [])
+        )
+        cameras = [p.stem for p in media_files]
+        camera_meta = [
+            {"name": p.stem, "filename": p.name, "is_video": p.suffix.lower() in VIDEO_EXTS}
+            for p in media_files
+        ]
+        extra_files = (
+            [p.name for p in sorted(entry.iterdir()) if p.is_file()][:20]
+            if entry.is_dir()
+            else [entry.name]
         )
         duration = float(ts[-1] - ts[0]) if len(ts) >= 2 else 0.0
         fps = round(float((len(ts) - 1) / duration), 1) if duration > 0 else 0.0
         return {
-            "id": ep_dir.name,
-            "label": meta.get("label") or ep_dir.name,
+            "id": ep_id,
+            "label": meta.get("label") or ep_id.replace("__", " / "),
             "task": meta.get("task") or "",
             "success": meta.get("success"),
-            "notes": meta.get("notes") or "",
+            "notes": meta.get("notes") or (f"{len(extra_files)} files" if not channels else ""),
             "num_steps": int(len(ts)),
             "duration_sec": round(duration, 3),
             "fps": fps,
             "channels": sorted(channels.keys()),
             "cameras": cameras,
+            "camera_meta": camera_meta,
+            "files": extra_files,
         }
 
     def inspect(self, path: Path) -> dict[str, Any]:
         eps = self._find_episode_dirs(path)
-        sample = [self._episode_summary(e) for e in eps[:20]]
+        sample = [self._episode_summary(path, e) for e in eps[:20]]
         all_channels = sorted({c for e in sample for c in e["channels"]})
         all_cameras = sorted({c for e in sample for c in e["cameras"]})
         total_dur = round(sum(e["duration_sec"] for e in sample), 2)
@@ -202,7 +271,7 @@ class GenericDirAdapter:
         self, path: Path, limit: int = 200, offset: int = 0
     ) -> list[dict[str, Any]]:
         eps = self._find_episode_dirs(path)[offset : offset + limit]
-        return [self._episode_summary(e) for e in eps]
+        return [self._episode_summary(path, e) for e in eps]
 
     def get_signals(
         self,
@@ -213,7 +282,7 @@ class GenericDirAdapter:
         t_end: float | None = None,
         max_points: int = 1200,
     ) -> dict[str, Any]:
-        ep_map = {e.name: e for e in self._find_episode_dirs(path)}
+        ep_map = {self._ep_id(path, e): e for e in self._find_episode_dirs(path)}
         ep_dir = ep_map.get(episode_id)
         if not ep_dir:
             raise FileNotFoundError(f"Episode not found: {episode_id}")
@@ -253,13 +322,16 @@ class GenericDirAdapter:
         }
 
     def get_media_path(self, path: Path, episode_id: str, camera: str) -> Path | None:
-        ep_map = {e.name: e for e in self._find_episode_dirs(path)}
+        ep_map = {self._ep_id(path, e): e for e in self._find_episode_dirs(path)}
         ep_dir = ep_map.get(episode_id)
         if not ep_dir:
             return None
-        for p in ep_dir.iterdir():
-            if p.is_file() and p.stem == camera and p.suffix.lower() in MEDIA_EXTS:
-                return p
+        if ep_dir.is_file() and ep_dir.stem == camera:
+            return ep_dir
+        if ep_dir.is_dir():
+            for p in ep_dir.iterdir():
+                if p.is_file() and (p.stem == camera or p.name == camera) and p.suffix.lower() in MEDIA_EXTS:
+                    return p
         return None
 
 

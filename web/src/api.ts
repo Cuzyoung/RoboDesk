@@ -3,6 +3,7 @@ import type {
   AssetLink,
   ChatMessage,
   EpisodeSummary,
+  FsBrowseResult,
   PublicConfig,
   SignalPayload,
   SkillInfo,
@@ -23,6 +24,8 @@ async function req<T>(url: string, init?: RequestInit): Promise<T> {
 
 export const api = {
   health: () => req<{ status: string; workspace_root: string; adapters: string[]; skills_count: number }>("/api/health"),
+  browseFs: (path?: string, mode: "dir" | "file" = "dir") =>
+    req<FsBrowseResult>(`/api/fs/browse?mode=${mode}${path ? `&path=${encodeURIComponent(path)}` : ""}`),
   getConfig: () => req<PublicConfig>("/api/config"),
   updateConfig: (payload: Record<string, any>) =>
     req<PublicConfig>("/api/config", { method: "PUT", body: JSON.stringify(payload) }),

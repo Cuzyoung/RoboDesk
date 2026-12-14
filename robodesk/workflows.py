@@ -87,7 +87,7 @@ class WorkflowEngine:
 
             # Deep raw check for GenericDirAdapter (timestamp jitter & frozen frames)
             if isinstance(adapter, GenericDirAdapter):
-                ep_dirs = {d.name: d for d in adapter._find_episode_dirs(path)}
+                ep_dirs = {adapter._ep_id(path, d): d for d in adapter._find_episode_dirs(path)}
                 ep_dir = ep_dirs.get(ep["id"])
                 if ep_dir:
                     ts, raw_channels = _load_table_signals(ep_dir)

@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { AlertTriangle, CheckCircle2, Play, Save, ShieldCheck, XCircle } from "lucide-react";
+import { AlertTriangle, Bot, CheckCircle2, FolderOpen, Play, Save, ShieldCheck, XCircle } from "lucide-react";
 import { api } from "../api";
 import type { Asset, EpisodeSummary, SignalPayload, ViewportContext } from "../types";
 import { SignalCanvas } from "./SignalCanvas";
@@ -9,9 +9,18 @@ interface Props {
   viewport: ViewportContext;
   onUpdateViewport: (patch: Partial<ViewportContext>) => void;
   onRefreshAssets: () => void;
+  onOpenCreate: () => void;
+  onQuickAsk: (prompt: string) => void;
 }
 
-export function DataHubView({ datasets, viewport, onUpdateViewport, onRefreshAssets }: Props) {
+export function DataHubView({
+  datasets,
+  viewport,
+  onUpdateViewport,
+  onRefreshAssets,
+  onOpenCreate,
+  onQuickAsk,
+}: Props) {
   const activeDsId = viewport.datasetId || datasets[0]?.id;
   const [episodes, setEpisodes] = useState<EpisodeSummary[]>([]);
   const [card, setCard] = useState<Record<string, any>>({});
@@ -28,9 +37,10 @@ export function DataHubView({ datasets, viewport, onUpdateViewport, onRefreshAss
       setEpisodes(res.episodes);
       setCard(res.card || {});
       setInspect(res.inspect);
-      const nextEp = viewport.episodeId && res.episodes.some((e) => e.id === viewport.episodeId)
-        ? viewport.episodeId
-        : res.episodes[0]?.id;
+      const nextEp =
+        viewport.episodeId && res.episodes.some((e) => e.id === viewport.episodeId)
+          ? viewport.episodeId
+          : res.episodes[0]?.id;
       onUpdateViewport({ datasetId: activeDsId, episodeId: nextEp });
     });
   }, [activeDsId]);
@@ -67,37 +77,35 @@ export function DataHubView({ datasets, viewport, onUpdateViewport, onRefreshAss
     }
   };
 
-  const handleSaveCard = async () => {
-    if (!activeDsId) return;
-    setSavingCard(true);
-    try {
-      await api.saveDatasetCard(activeDsId, card);
-      onRefreshAssets();
-    } finally {
-      setSavingCard(false);
-    }
-  };
-
   if (!activeDsId) {
     return (
-      <div className="flex h-full items-center justify-center text-sm text-zinc-500">
-        No datasets registered yet. Click &ldquo;+ Datasets&rdquo; in the sidebar to index a local folder.
+      <div className="flex h-full flex-col items-center justify-center gap-4 p-8 text-center">
+        <p className="text-base text-zinc-300">还没有导入本地数据集或 ManiMux 轨迹目录</p>
+        <button
+          onClick={onOpenCreate}
+          className="inline-flex items-center gap-2 rounded-xl bg-sky-500 px-5 py-2.5 text-sm font-semibold text-zinc-950 hover:bg-sky-400"
+        >
+          <FolderOpen className="h-4 w-4" /> 选择本地轨迹目录
+        </button>
       </div>
     );
   }
 
   const allChannels = Object.keys(signals?.series || {});
+  const cams = activeEp?.camera_meta?.length
+    ? activeEp.camera_meta
+    : (activeEp?.cameras || []).map((name) => ({ name, filename: name, is_video: false }));
 
   return (
     <div className="flex h-full flex-col overflow-hidden">
-      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-800 px-4 py-2.5">
-        <div className="flex items-center gap-3">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-800 px-5 py-3">
+        <div className="flex flex-wrap items-center gap-3">
           <select
             value={activeDsId}
             onChange={(e) =>
               onUpdateViewport({ datasetId: e.target.value, episodeId: undefined, timeRange: undefined, highlightRange: undefined })
             }
-            className="rounded-lg border border-zinc-700 bg-zinc-900 px-2.5 py-1 text-xs font-medium text-zinc-100"
+            className="rounded-lg border border-zinc-700 bg-zinc-900 px-3 py-1.5 text-sm font-medium text-zinc-100"
           >
             {datasets.map((d) => (
               <option key={d.id} value={d.id}>
@@ -105,37 +113,48 @@ export function DataHubView({ datasets, viewport, onUpdateViewport, onRefreshAss
               </option>
             ))}
           </select>
-          <span className="mono text-[11px] text-zinc-400">
-            {inspect?.episode_count ?? episodes.length} eps · {inspect?.estimated_fps ?? 0} Hz · {inspect?.adapter}
+          <button
+            onClick={onOpenCreate}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-700 bg-zinc-900 px-3 py-1.5 text-sm text-zinc-200 hover:border-sky-500/60"
+          >
+            <FolderOpen className="h-4 w-4 text-sky-400" /> 导入本地轨迹
+          </button>
+          <span className="mono text-xs text-zinc-400">
+            {inspect?.episode_count ?? episodes.length} 条轨迹 · {inspect?.estimated_fps ?? 0} Hz
           </span>
         </div>
         <div className="flex items-center gap-2">
           {viewport.timeRange && (
             <button
               onClick={() => onUpdateViewport({ timeRange: undefined })}
-              className="rounded-md border border-zinc-700 px-2.5 py-1 text-xs text-zinc-300 hover:bg-zinc-800"
+              className="rounded-lg border border-zinc-700 px-3 py-1.5 text-sm text-zinc-200 hover:bg-zinc-800"
             >
-              Reset Zoom
+              重置缩放
             </button>
           )}
           <button
+            onClick={() => onQuickAsk("探查当前数据集的文件结构与格式")}
+            className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-700 bg-zinc-900 px-3 py-1.5 text-sm text-zinc-200 hover:bg-zinc-800"
+          >
+            <Bot className="h-4 w-4 text-sky-400" /> Agent 探查格式
+          </button>
+          <button
             onClick={runAudit}
             disabled={auditing}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-sky-500/20 px-3 py-1.5 text-xs font-medium text-sky-300 hover:bg-sky-500/30 disabled:opacity-50"
+            className="inline-flex items-center gap-1.5 rounded-lg bg-sky-500/20 px-3.5 py-1.5 text-sm font-medium text-sky-300 hover:bg-sky-500/30 disabled:opacity-50"
           >
-            <ShieldCheck className="h-3.5 w-3.5" />
-            {auditing ? "Auditing..." : "Run Quality Audit"}
+            <ShieldCheck className="h-4 w-4" />
+            {auditing ? "体检中..." : "一键质量体检"}
           </button>
         </div>
       </div>
 
       <div className="flex flex-1 overflow-hidden">
-        {/* Episode List */}
-        <div className="w-56 shrink-0 overflow-y-auto border-r border-zinc-800 p-2">
-          <div className="mb-1.5 px-1.5 text-[10px] font-semibold uppercase tracking-wider text-zinc-500">
-            Episodes ({episodes.length})
+        <div className="w-64 shrink-0 overflow-y-auto border-r border-zinc-800 p-3">
+          <div className="mb-2 px-1 text-xs font-semibold text-zinc-400">
+            轨迹列表 ({episodes.length})
           </div>
-          <div className="space-y-1">
+          <div className="space-y-1.5">
             {episodes.map((ep) => {
               const selected = activeEp?.id === ep.id;
               return (
@@ -144,36 +163,37 @@ export function DataHubView({ datasets, viewport, onUpdateViewport, onRefreshAss
                   onClick={() =>
                     onUpdateViewport({ episodeId: ep.id, timeRange: undefined, highlightRange: undefined })
                   }
-                  className={`w-full rounded-lg border px-2.5 py-2 text-left transition ${
+                  className={`w-full rounded-xl border px-3 py-2.5 text-left transition ${
                     selected
-                      ? "border-sky-500/50 bg-sky-500/10"
-                      : "border-transparent bg-zinc-900/50 hover:border-zinc-800 hover:bg-zinc-900"
+                      ? "border-sky-500/60 bg-sky-500/15"
+                      : "border-transparent bg-zinc-900/60 hover:border-zinc-800 hover:bg-zinc-900"
                   }`}
                 >
-                  <div className="flex items-center justify-between">
-                    <span className="mono text-xs font-medium text-zinc-100">{ep.label}</span>
-                    {ep.success === true && <CheckCircle2 className="h-3.5 w-3.5 text-emerald-400" />}
-                    {ep.success === false && <XCircle className="h-3.5 w-3.5 text-orange-400" />}
+                  <div className="flex items-center justify-between gap-2">
+                    <span className="mono truncate text-sm font-medium text-zinc-100">{ep.label}</span>
+                    {ep.success === true && <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" />}
+                    {ep.success === false && <XCircle className="h-4 w-4 shrink-0 text-orange-400" />}
                   </div>
-                  <div className="mt-0.5 truncate text-[11px] text-zinc-400">
-                    {ep.duration_sec}s · {ep.num_steps} steps
+                  <div className="mt-1 text-xs text-zinc-400">
+                    {ep.num_steps > 0 ? `${ep.duration_sec}s · ${ep.num_steps} 步` : ep.notes || "包含媒体/原始文件"}
                   </div>
-                  {ep.notes && (
-                    <div className="mt-0.5 truncate text-[10px] text-zinc-500">{ep.notes}</div>
-                  )}
                 </button>
               );
             })}
+            {episodes.length === 0 && (
+              <div className="rounded-xl border border-zinc-800 bg-zinc-900/60 p-3 text-xs leading-relaxed text-zinc-400">
+                暂未直接解析出标准轨迹文件。点上方「Agent 探查格式」让助手扫描这个目录里的真实文件结构！
+              </div>
+            )}
           </div>
         </div>
 
-        {/* Main Data Inspector */}
-        <div className="flex-1 space-y-4 overflow-y-auto p-4">
+        <div className="flex-1 space-y-5 overflow-y-auto p-5">
           {auditIssues.length > 0 && (
-            <div className="rounded-xl border border-orange-500/30 bg-orange-500/10 p-3">
-              <div className="mb-2 flex items-center gap-2 text-xs font-semibold text-orange-300">
+            <div className="rounded-xl border border-orange-500/40 bg-orange-500/10 p-4">
+              <div className="mb-2.5 flex items-center gap-2 text-sm font-semibold text-orange-300">
                 <AlertTriangle className="h-4 w-4" />
-                Quality Audit detected {auditIssues.length} issue(s) — click to inspect window
+                质量体检发现 {auditIssues.length} 处异常（点击跳转对应轨迹与时间段）
               </div>
               <div className="flex flex-wrap gap-2">
                 {auditIssues.map((iss, i) => (
@@ -189,34 +209,31 @@ export function DataHubView({ datasets, viewport, onUpdateViewport, onRefreshAss
                             : undefined,
                       })
                     }
-                    className="rounded-md border border-orange-500/30 bg-zinc-950/80 px-2.5 py-1 text-left text-[11px] text-zinc-200 hover:border-orange-400"
+                    className="rounded-lg border border-orange-500/40 bg-zinc-950 px-3 py-1.5 text-left text-xs text-zinc-100 hover:border-orange-400"
                   >
-                    <span className="mono font-semibold text-orange-300">{iss.episode_id}</span> ·{" "}
-                    {iss.detail}
+                    <span className="mono font-semibold text-orange-300">{iss.episode_id}</span> · {iss.detail}
                   </button>
                 ))}
               </div>
             </div>
           )}
 
-          {/* Synchronized Multi-Camera Strip */}
-          {activeEp && activeEp.cameras.length > 0 && (
-            <div className="grid grid-cols-1 gap-3 md:grid-cols-2">
-              {activeEp.cameras.map((cam) => {
-                const src = `/api/datasets/${activeDsId}/episodes/${activeEp.id}/media/${cam}`;
-                const isVideo = cam.endsWith(".mp4") || cam.endsWith(".webm");
+          {cams.length > 0 && (
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+              {cams.map((cam) => {
+                const src = `/api/datasets/${activeDsId}/episodes/${activeEp.id}/media/${encodeURIComponent(cam.name)}`;
                 return (
-                  <div key={cam} className="overflow-hidden rounded-xl border border-zinc-800 bg-zinc-950">
-                    <div className="flex items-center justify-between border-b border-zinc-800/80 px-3 py-1.5 text-[11px] text-zinc-400">
-                      <span className="mono font-medium text-zinc-200">{cam}</span>
-                      <span className="inline-flex items-center gap-1 text-[10px]">
-                        <Play className="h-3 w-3" /> {activeEp.fps} Hz
+                  <div key={cam.name} className="overflow-hidden rounded-xl border border-zinc-800 bg-zinc-950">
+                    <div className="flex items-center justify-between border-b border-zinc-800 px-3.5 py-2 text-xs text-zinc-300">
+                      <span className="mono font-medium">{cam.filename}</span>
+                      <span className="inline-flex items-center gap-1 text-zinc-400">
+                        <Play className="h-3.5 w-3.5" /> {activeEp.fps ? `${activeEp.fps} Hz` : "Media"}
                       </span>
                     </div>
-                    {isVideo ? (
+                    {cam.is_video ? (
                       <video src={src} controls className="aspect-video w-full bg-black" />
                     ) : (
-                      <img src={src} alt={cam} className="aspect-video w-full object-contain bg-zinc-950" />
+                      <img src={src} alt={cam.name} className="aspect-video w-full bg-zinc-950 object-contain" />
                     )}
                   </div>
                 );
@@ -224,74 +241,96 @@ export function DataHubView({ datasets, viewport, onUpdateViewport, onRefreshAss
             </div>
           )}
 
-          {/* 60fps LTTB Signal Plot */}
-          <div className="rounded-xl border border-zinc-800 bg-zinc-900/50 p-3.5">
-            <div className="mb-2.5 flex flex-wrap items-center justify-between gap-2">
-              <div className="text-xs font-semibold text-zinc-200">
-                Trajectory & Sensor Signals — <span className="mono text-sky-400">{activeEp?.id}</span>
+          {allChannels.length > 0 ? (
+            <div className="rounded-xl border border-zinc-800 bg-zinc-900/50 p-4">
+              <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
+                <div className="text-sm font-semibold text-zinc-100">
+                  传感器与动作曲线 — <span className="mono text-sky-400">{activeEp?.label}</span>
+                </div>
+                <div className="flex flex-wrap gap-1.5">
+                  {allChannels.map((ch) => {
+                    const on = selectedChannels.includes(ch);
+                    return (
+                      <button
+                        key={ch}
+                        onClick={() => {
+                          const next = on
+                            ? selectedChannels.filter((c) => c !== ch)
+                            : [...selectedChannels, ch];
+                          setSelectedChannels(next);
+                          onUpdateViewport({ selectedSignals: next });
+                        }}
+                        className={`mono rounded-md px-2.5 py-1 text-xs transition ${
+                          on
+                            ? "bg-sky-500/20 text-sky-300 ring-1 ring-sky-500/50"
+                            : "bg-zinc-800 text-zinc-300 hover:text-white"
+                        }`}
+                      >
+                        {ch}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
-              <div className="flex flex-wrap gap-1.5">
-                {allChannels.map((ch) => {
-                  const on = selectedChannels.includes(ch);
-                  return (
-                    <button
-                      key={ch}
-                      onClick={() => {
-                        const next = on
-                          ? selectedChannels.filter((c) => c !== ch)
-                          : [...selectedChannels, ch];
-                        setSelectedChannels(next);
-                        onUpdateViewport({ selectedSignals: next });
-                      }}
-                      className={`mono rounded-md px-2 py-0.5 text-[11px] transition ${
-                        on
-                          ? "bg-sky-500/20 text-sky-300 ring-1 ring-sky-500/40"
-                          : "bg-zinc-800/80 text-zinc-400 hover:text-zinc-200"
-                      }`}
-                    >
-                      {ch}
-                    </button>
-                  );
-                })}
-              </div>
+              <SignalCanvas
+                data={signals}
+                activeChannels={selectedChannels}
+                highlightRange={viewport.highlightRange}
+                onSelectRange={(range) => onUpdateViewport({ timeRange: range })}
+              />
             </div>
-            <SignalCanvas
-              data={signals}
-              activeChannels={selectedChannels}
-              highlightRange={viewport.highlightRange}
-              onSelectRange={(range) => onUpdateViewport({ timeRange: range })}
-            />
-          </div>
+          ) : (
+            activeEp && (
+              <div className="rounded-xl border border-zinc-800 bg-zinc-900/50 p-4">
+                <div className="text-sm font-semibold text-zinc-100">当前轨迹包含的文件</div>
+                <div className="mono mt-2 flex flex-wrap gap-2 text-xs text-zinc-300">
+                  {(activeEp.files || []).map((f) => (
+                    <span key={f} className="rounded-md bg-zinc-800 px-2.5 py-1">
+                      {f}
+                    </span>
+                  ))}
+                </div>
+                <button
+                  onClick={() => onQuickAsk(`探查 ${activeEp.label} 的数据格式和字段结构`)}
+                  className="mt-3 rounded-lg bg-sky-500/20 px-3.5 py-2 text-sm font-medium text-sky-300 hover:bg-sky-500/30"
+                >
+                  让右侧 Agent 用 Python 解析这些文件
+                </button>
+              </div>
+            )
+          )}
 
-          {/* Robotics Semantic Dataset Card */}
           <div className="rounded-xl border border-zinc-800 bg-zinc-900/50 p-4">
             <div className="mb-3 flex items-center justify-between">
-              <h3 className="text-xs font-semibold uppercase tracking-wider text-zinc-300">
-                Embodied Semantic Card (dataset_card.yaml)
-              </h3>
+              <h3 className="text-sm font-semibold text-zinc-100">具身语义卡片 (dataset_card.yaml)</h3>
               <button
-                onClick={handleSaveCard}
+                onClick={async () => {
+                  setSavingCard(true);
+                  await api.saveDatasetCard(activeDsId, card);
+                  onRefreshAssets();
+                  setSavingCard(false);
+                }}
                 disabled={savingCard}
-                className="inline-flex items-center gap-1.5 rounded-md bg-zinc-800 px-2.5 py-1 text-xs text-zinc-200 hover:bg-zinc-700"
+                className="inline-flex items-center gap-1.5 rounded-lg bg-zinc-800 px-3 py-1.5 text-sm text-zinc-100 hover:bg-zinc-700"
               >
-                <Save className="h-3.5 w-3.5" /> {savingCard ? "Saving..." : "Save Card"}
+                <Save className="h-4 w-4" /> {savingCard ? "保存中..." : "保存卡片"}
               </button>
             </div>
-            <div className="grid gap-3 sm:grid-cols-2">
+            <div className="grid gap-3.5 sm:grid-cols-2">
               {[
-                ["embodiment", "Robot Embodiment"],
-                ["control_frequency_hz", "Control Frequency (Hz)"],
-                ["action_space", "Action Space Semantics"],
-                ["coordinate_frame", "Coordinate Frame"],
-                ["gripper_semantics", "Gripper Semantics"],
-                ["notes", "Collection Notes"],
+                ["embodiment", "机器人本体 (Embodiment)"],
+                ["control_frequency_hz", "控制频率 (Hz)"],
+                ["action_space", "动作空间语义 (Delta/Abs, EEF/Joint)"],
+                ["coordinate_frame", "坐标系 (Base/Camera/Tool)"],
+                ["gripper_semantics", "夹爪语义 (开闭范围)"],
+                ["notes", "采集备注"],
               ].map(([k, label]) => (
-                <label key={k} className="block space-y-1">
-                  <span className="text-[11px] text-zinc-400">{label}</span>
+                <label key={k} className="block space-y-1.5">
+                  <span className="text-xs font-medium text-zinc-300">{label}</span>
                   <input
                     value={card[k] ?? ""}
                     onChange={(e) => setCard({ ...card, [k]: e.target.value })}
-                    className="w-full rounded-lg border border-zinc-800 bg-zinc-950 px-2.5 py-1.5 text-xs text-zinc-100 focus:border-sky-500 focus:outline-none"
+                    className="w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2 text-sm text-zinc-100 focus:border-sky-500 focus:outline-none"
                   />
                 </label>
               ))}
