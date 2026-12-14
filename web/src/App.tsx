@@ -57,11 +57,16 @@ export default function App() {
   const [memoryMd, setMemoryMd] = useState("");
   const [mapSource, setMapSource] = useState<"project" | "note" | "memory">("project");
 
-  // Draggable pane widths persisted locally
+  // Draggable pane widths & Ctrl +/- font scale persisted locally
   const [leftW, setLeftW] = useState(() => Number(localStorage.getItem("rd_left_w")) || 280);
   const [rightW, setRightW] = useState(() => Number(localStorage.getItem("rd_right_w")) || 440);
+  const [fontPx, setFontPx] = useState(() => Number(localStorage.getItem("rd_font_px")) || 16);
   useEffect(() => { localStorage.setItem("rd_left_w", String(leftW)); }, [leftW]);
   useEffect(() => { localStorage.setItem("rd_right_w", String(rightW)); }, [rightW]);
+  useEffect(() => {
+    document.documentElement.style.fontSize = `${fontPx}px`;
+    localStorage.setItem("rd_font_px", String(fontPx));
+  }, [fontPx]);
 
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQ, setSearchQ] = useState("");
@@ -96,6 +101,15 @@ export default function App() {
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
         e.preventDefault();
         setSearchOpen((o) => !o);
+      } else if ((e.metaKey || e.ctrlKey) && (e.key === "=" || e.key === "+")) {
+        e.preventDefault();
+        setFontPx((px) => Math.min(22, px + 1));
+      } else if ((e.metaKey || e.ctrlKey) && e.key === "-") {
+        e.preventDefault();
+        setFontPx((px) => Math.max(12, px - 1));
+      } else if ((e.metaKey || e.ctrlKey) && e.key === "0") {
+        e.preventDefault();
+        setFontPx(16);
       }
       if (e.key === "Escape") {
         setSearchOpen(false);
@@ -222,6 +236,11 @@ export default function App() {
         </nav>
 
         <div className="flex items-center gap-2">
+          <div className="inline-flex items-center rounded-lg border border-zinc-800 bg-zinc-900 text-xs text-zinc-300" title="快捷键: Ctrl + / - / 0 调整字号">
+            <button onClick={() => setFontPx((p) => Math.max(12, p - 1))} className="px-2 py-1 hover:text-white">A-</button>
+            <button onClick={() => setFontPx(16)} className="mono border-x border-zinc-800 px-1.5 py-1 text-zinc-400 hover:text-white">{fontPx}</button>
+            <button onClick={() => setFontPx((p) => Math.min(22, p + 1))} className="px-2 py-1 hover:text-white">A+</button>
+          </div>
           <button
             onClick={() => setSearchOpen(true)}
             className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-800 bg-zinc-900 px-2.5 py-1 text-xs text-zinc-300 hover:border-zinc-700"

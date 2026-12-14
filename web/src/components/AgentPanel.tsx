@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { BookMarked, Bot, Brain, Code2, Database, Eye, FileText, Send, Settings, Star, Terminal, ThumbsDown, ThumbsUp } from "lucide-react";
+import { BookMarked, Bot, Brain, Eye, Send, Settings, Star, Terminal, ThumbsDown, ThumbsUp } from "lucide-react";
 import { api } from "../api";
 import type { ChatMessage, MemoryHit, UIAction, ViewportContext } from "../types";
 
@@ -19,28 +19,62 @@ interface Props {
   onOpenMind: () => void;
 }
 
+// Original frameless flat geometric duotone icons crafted for RoboDesk
+const IdeaFlatIcon = () => (
+  <svg viewBox="0 0 36 36" className="h-9 w-9" fill="none">
+    <path d="M18 4L20.8 13.2L30 16L20.8 18.8L18 28L15.2 18.8L6 16L15.2 13.2L18 4Z" fill="#F59E0B" />
+    <circle cx="29" cy="8" r="3" fill="#FDE68A" />
+    <circle cx="8" cy="27" r="2.5" fill="#FBBF24" fillOpacity="0.7" />
+    <path d="M21 26L28 30" stroke="#FCD34D" strokeWidth="2.2" strokeLinecap="round" />
+  </svg>
+);
+
+const TrajectoryFlatIcon = () => (
+  <svg viewBox="0 0 36 36" className="h-9 w-9" fill="none">
+    <path d="M4 25C9 25 10 10 16 10C21 10 21 23 26 23C29 23 30 16 32 13" stroke="#38BDF8" strokeWidth="3" strokeLinecap="round" />
+    <path d="M5 29H31" stroke="#0EA5E9" strokeOpacity="0.45" strokeWidth="2" strokeLinecap="round" />
+    <circle cx="16" cy="10" r="3.5" fill="#0284C7" />
+    <circle cx="32" cy="13" r="3" fill="#7DD3FC" />
+  </svg>
+);
+
+const CodeFlowFlatIcon = () => (
+  <svg viewBox="0 0 36 36" className="h-9 w-9" fill="none">
+    <rect x="4" y="8" width="11" height="8" rx="2.5" fill="#10B981" />
+    <rect x="21" y="8" width="11" height="8" rx="2.5" fill="#6EE7B7" />
+    <rect x="12" y="21" width="12" height="8" rx="2.5" fill="#059669" />
+    <path d="M15 12H21M26 16V19C26 20.5 25 22 24 22.5M10 16V19C10 20.5 11 22 12 22.5" stroke="#34D399" strokeWidth="2.2" strokeLinecap="round" />
+  </svg>
+);
+
+const PaperFlatIcon = () => (
+  <svg viewBox="0 0 36 36" className="h-9 w-9" fill="none">
+    <path d="M8 6C8 4.9 8.9 4 10 4H21L28 11V30C28 31.1 27.1 32 26 32H10C8.9 32 8 31.1 8 30V6Z" fill="#7C3AED" />
+    <path d="M21 4V11H28L21 4Z" fill="#C4B5FD" />
+    <rect x="12" y="16" width="12" height="2.4" rx="1.2" fill="#EDE9FE" />
+    <rect x="12" y="21" width="8" height="2.4" rx="1.2" fill="#DDD6FE" />
+    <circle cx="24" cy="25" r="2.6" fill="#38BDF8" />
+  </svg>
+);
+
 const STARTER_CARDS = [
   {
-    icon: Brain,
-    color: "text-amber-300 border-amber-500/30 bg-amber-500/10",
+    icon: IdeaFlatIcon,
     title: "头脑风暴新 Idea",
     prompt: "结合具身智能 Manipulation / VLA 方向，帮我头脑风暴 3 个有发表潜力的新研究问题，并分析各自最难的实验瓶颈。",
   },
   {
-    icon: Database,
-    color: "text-sky-300 border-sky-500/30 bg-sky-500/10",
+    icon: TrajectoryFlatIcon,
     title: "整理并分析本地 ManiMux 轨迹",
-    prompt: "帮我找一下电脑里我的 ManiMux 轨迹或数据目录，看看里面是什么格式、有多少条轨迹，并帮我挂载到 RoboDesk 桌面上。",
+    prompt: "帮我找一下电脑里我的 ManiMux 轨迹或数据目录，看看里面是什么格式、有多少条轨迹，并调用 MCP 挂载到 RoboDesk 桌面上。",
   },
   {
-    icon: Code2,
-    color: "text-emerald-300 border-emerald-500/30 bg-emerald-500/10",
+    icon: CodeFlowFlatIcon,
     title: "陪我看本地具身代码仓",
     prompt: "帮我看看我本地已有的机器人项目代码结构，梳清 Observation → Policy → Action 的完整数据流，并挂载到桌面。",
   },
   {
-    icon: FileText,
-    color: "text-violet-300 border-violet-500/30 bg-violet-500/10",
+    icon: PaperFlatIcon,
     title: "精读并拆解一篇论文",
     prompt: "帮我按 Backbone、Action Space、Action Horizon、真机评测和主要局限，拆解桌面上当前这篇论文，并提出可改进的研究点。",
   },
@@ -357,10 +391,8 @@ export function AgentPanel({
                       onClick={() => send(card.prompt)}
                       className="rounded-2xl border border-zinc-800 bg-zinc-900/60 p-4 text-left transition hover:border-sky-500/50 hover:bg-zinc-900"
                     >
-                      <div className={`inline-flex rounded-lg border p-2 ${card.color}`}>
-                        <Icon className="h-4 w-4" />
-                      </div>
-                      <div className="mt-2.5 text-sm font-semibold text-white">{card.title}</div>
+                      <div className="mb-1"><Icon /></div>
+                      <div className="mt-2 text-sm font-semibold text-white">{card.title}</div>
                       <div className="mt-1 line-clamp-2 text-xs leading-relaxed text-zinc-400">
                         {card.prompt}
                       </div>
