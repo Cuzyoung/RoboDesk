@@ -3,13 +3,16 @@
 from __future__ import annotations
 
 import argparse
+import asyncio
 import json
 import subprocess
+import time
+from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
 
 import uvicorn
-from fastapi import FastAPI, HTTPException, Query, Request
+from fastapi import FastAPI, HTTPException, Query, Request, Response
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, StreamingResponse
 from fastapi.staticfiles import StaticFiles
@@ -70,6 +73,7 @@ class ConfigUpdateReq(BaseModel):
     research_directions: list[str] | None = None
     editor_command: str | None = None
     model: dict[str, Any] | None = None
+    consolidator: dict[str, Any] | None = None
 
 
 class ConsolidateApplyReq(BaseModel):
@@ -111,7 +115,28 @@ def create_app(
         workspace=workspace,
     )
 
-    app = FastAPI(title="RoboDesk Core", version="0.1.0")
+    @asynccontextmanager
+    async def lifespan(_app: FastAPI):
+        async def _idle_loop():
+            while True:
+                await asyncio.sleep(60)
+                cur: AppConfig = cfg_box["cfg"]
+                if not cur.consolidator.enabled or memory.is_consolidating:
+                    continue
+                idle_sec = time.time() - memory.last_activity_ts
+                if idle_sec >= max(60, cur.consolidator.idle_minutes * 60):
+                    try:
+                        await memory.run_sleep_consolidation(cur)
+                    except Exception:
+                        pass
+
+        task = asyncio.create_task(_idle_loop())
+        try:
+            yield
+        finally:
+            task.cancel()
+
+    app = FastAPI(title="RoboDesk Core", version="0.1.0", lifespan=lifespan)
     app.add_middleware(
         CORSMiddleware,
         allow_origins=["*"],
@@ -207,6 +232,14 @@ def create_app(
                 if k in m:
                     m[k] = v
             cur.model = cur.model.model_validate(m)
+        if req.consolidator is not None:
+            c = cur.consolidator.model_dump()
+            for k, v in req.consolidator.items():
+                if k == "api_key" and not v:
+                    continue
+                if k in c:
+                    c[k] = v
+            cur.consolidator = cur.consolidator.model_validate(c)
         cfg_box["cfg"] = save_config(paths, cur)
         return public_config_dict(cfg_box["cfg"])
 
@@ -436,6 +469,46 @@ def create_app(
     @app.put("/api/memory")
     def put_memory(payload: dict[str, str]) -> dict[str, Any]:
         return {"content": memory.write_memory(payload.get("content", ""))}
+
+    @app.get("/api/memory/pack")
+    def get_memory_pack() -> dict[str, Any]:
+        return memory.pack_status(cfg_box["cfg"])
+
+    @app.post("/api/memory/entries")
+    def upsert_memory_entry(payload: dict[str, Any]) -> dict[str, Any]:
+        return memory.upsert_entry(payload)
+
+    @app.post("/api/memory/entries/{entry_id}/feedback")
+    def feedback_memory_entry(entry_id: str, payload: dict[str, int]) -> dict[str, Any]:
+        updated = memory.record_feedback(entry_id, int(payload.get("delta", 1)))
+        if not updated:
+            raise HTTPException(status_code=404, detail="Memory entry not found")
+        return updated
+
+    @app.delete("/api/memory/entries/{entry_id}")
+    def delete_memory_entry(entry_id: str) -> dict[str, Any]:
+        return {"deleted": memory.delete_entry(entry_id)}
+
+    @app.post("/api/memory/sleep-now")
+    async def sleep_consolidate_now() -> dict[str, Any]:
+        return await memory.run_sleep_consolidation(cfg_box["cfg"])
+
+    @app.get("/api/memory/export")
+    def export_memory_pack():
+        data = memory.export_pack_zip()
+        return Response(
+            content=data,
+            media_type="application/zip",
+            headers={"Content-Disposition": 'attachment; filename="robodesk-memory-pack.zip"'},
+        )
+
+    @app.post("/api/memory/import")
+    async def import_memory_pack(request: Request) -> dict[str, Any]:
+        raw = await request.body()
+        try:
+            return memory.import_pack_zip(raw)
+        except Exception as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
 
     @app.post("/api/memory/consolidate/propose")
     def propose_memory(payload: dict[str, str]) -> dict[str, Any]:

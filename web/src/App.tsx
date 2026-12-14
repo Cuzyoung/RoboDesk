@@ -504,12 +504,18 @@ function SettingsModal({
   const [apiKey, setApiKey] = useState("");
   const [sandbox, setSandbox] = useState(config.model.codex_sandbox || "read-only");
   const [editor, setEditor] = useState(config.editor_command);
+  const [cEnabled, setCEnabled] = useState(config.consolidator?.enabled ?? true);
+  const [cIdle, setCIdle] = useState(config.consolidator?.idle_minutes ?? 30);
+  const [cBaseUrl, setCBaseUrl] = useState(config.consolidator?.base_url || "https://api.deepseek.com/v1");
+  const [cModel, setCModel] = useState(config.consolidator?.model || "deepseek-chat");
+  const [cKey, setCKey] = useState("");
 
   const save = async (e: React.FormEvent) => {
     e.preventDefault();
     const updated = await api.updateConfig({
       editor_command: editor,
       model: { provider, base_url: baseUrl, model, api_key: apiKey, codex_sandbox: sandbox },
+      consolidator: { enabled: cEnabled, idle_minutes: Number(cIdle) || 30, base_url: cBaseUrl, model: cModel, api_key: cKey },
     });
     onSaved(updated);
   };
@@ -589,6 +595,21 @@ function SettingsModal({
             <span className="text-zinc-300">外部编辑器命令</span>
             <input value={editor} onChange={(e) => setEditor(e.target.value)} className="mono w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2 text-zinc-100" />
           </label>
+        </div>
+
+        <div className="rounded-xl border border-amber-500/30 bg-zinc-950 p-3.5">
+          <div className="mb-2 flex items-center justify-between">
+            <span className="text-xs font-semibold text-amber-300">闲时自动睡眠总结（推荐配 DeepSeek 便宜 API）</span>
+            <label className="inline-flex items-center gap-1.5 text-xs text-zinc-300">
+              <input type="checkbox" checked={cEnabled} onChange={(e) => setCEnabled(e.target.checked)} /> 启用
+            </label>
+          </div>
+          <div className="grid gap-2.5 sm:grid-cols-3">
+            <input value={cBaseUrl} onChange={(e) => setCBaseUrl(e.target.value)} placeholder="Base URL" className="mono rounded-lg border border-zinc-800 bg-zinc-900 px-2.5 py-1.5 text-xs text-zinc-100 sm:col-span-2" />
+            <input type="number" min={5} value={cIdle} onChange={(e) => setCIdle(Number(e.target.value))} placeholder="空闲分钟" className="mono rounded-lg border border-zinc-800 bg-zinc-900 px-2.5 py-1.5 text-xs text-zinc-100" title="空闲多少分钟后自动总结" />
+            <input value={cModel} onChange={(e) => setCModel(e.target.value)} placeholder="deepseek-chat" className="mono rounded-lg border border-zinc-800 bg-zinc-900 px-2.5 py-1.5 text-xs text-zinc-100" />
+            <input type="password" value={cKey} onChange={(e) => setCKey(e.target.value)} placeholder={config.consolidator?.has_api_key ? `已保存 (${config.consolidator.api_key_preview})` : "DeepSeek API Key"} className="mono rounded-lg border border-zinc-800 bg-zinc-900 px-2.5 py-1.5 text-xs text-zinc-100 sm:col-span-2" />
+          </div>
         </div>
 
         <div className="rounded-xl border border-zinc-800 bg-zinc-950 p-3.5">

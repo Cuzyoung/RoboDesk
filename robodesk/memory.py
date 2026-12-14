@@ -1,30 +1,140 @@
-"""Research Memory & Mind: Markdown memory files, @asset link sync, and consolidation."""
+"""Multi-domain robotics prior memory, pitfalls, explicit hit engine, idle sleep consolidator & portable pack."""
 
 from __future__ import annotations
 
+import io
+import json
+import math
 import re
+import time
+import zipfile
 from pathlib import Path
 from typing import Any
 
-from .config import WorkspacePaths
-from .db import Database, utc_now
+import httpx
+import yaml
+
+from .config import AppConfig, WorkspacePaths
+from .db import Database, new_id, utc_now
 
 LINK_PATTERN = re.compile(r"@([a-z]{3}_[0-9a-f]{6,12})")
+ABS_PATH_RE = re.compile(r"(/home/[^/\s]+|/Users/[^/\s]+|[A-Za-z]:\\Users\\[^\\\s]+)")
+
+DOMAINS = (
+    ("pitfall", "踩坑与报错库"),
+    ("hardware_robot", "硬件与机器人本体"),
+    ("data_pipeline", "轨迹与数据先验"),
+    ("vla_training", "策略与训练先验"),
+    ("sim_real", "仿真与真机部署"),
+    ("papers_ideas", "论文与科研想法"),
+    ("profile", "个人科研偏好"),
+)
+DOMAIN_KEYS = {k for k, _ in DOMAINS}
+VIEW_DOMAIN_BOOST = {
+    "data": {"data_pipeline", "pitfall", "hardware_robot"},
+    "code": {"vla_training", "hardware_robot", "pitfall"},
+    "papers": {"papers_ideas", "vla_training"},
+    "mind": {"papers_ideas", "profile"},
+}
+
+STARTER_ENTRIES = [
+    {
+        "id": "mem_demo_gripper",
+        "domain": "hardware_robot",
+        "title": "夹爪与坐标系检查优先原则",
+        "triggers": ["gripper", "夹爪", "action space", "eef", "坐标系", "manimux"],
+        "content": "分析任何遥操轨迹或策略输出前，先确认夹爪 0/1 开闭语义、动作是绝对值还是增量（delta），以及 EEF 所在坐标系（Base vs Camera）。",
+        "fix": "",
+        "hit_count": 0,
+        "feedback": 0,
+        "status": "active",
+    },
+    {
+        "id": "mem_demo_ts_pitfall",
+        "domain": "pitfall",
+        "title": "高频遥操数据时间戳跳变与静帧排查",
+        "triggers": ["timestamp", "丢帧", "jitter", "spike", "异常", "速度", "轨迹"],
+        "content": "真机遥操采集常因相机 USB 带宽竞争导致 >2.5x median dt 丢帧或传感器静帧，直接用于训练会破坏 action chunk 连续性。",
+        "fix": "训练前先做质量体检，按 2.5x median dt 标记跳变并过滤夹爪闭合前后的速度尖峰。",
+        "hit_count": 0,
+        "feedback": 0,
+        "status": "active",
+    },
+]
 
 
 class MemoryService:
-    """Manages durable Markdown research memory and @-linked Research Mind notes."""
+    """Manages portable multi-domain robotics priors, explicit recall hits, and idle consolidation."""
 
     def __init__(self, paths: WorkspacePaths, db: Database) -> None:
         self.paths = paths
         self.db = db
         self.memory_file = self.paths.memory_dir / "MEMORY.md"
+        self.pack_dir = self.paths.meta_dir / "memory_pack"
+        self.domains_dir = self.pack_dir / "domains"
+        self.entries_file = self.pack_dir / "entries.yaml"
+        self.manifest_file = self.pack_dir / "manifest.yaml"
+        self.last_activity_ts = time.time()
+        self.is_consolidating = False
+        self._ensure_pack()
+
+    def touch_activity(self) -> None:
+        self.last_activity_ts = time.time()
+
+    def _ensure_pack(self) -> None:
+        self.domains_dir.mkdir(parents=True, exist_ok=True)
+        if not self.entries_file.exists():
+            now = utc_now()
+            entries = [{**e, "created_at": now, "updated_at": now, "last_hit_at": ""} for e in STARTER_ENTRIES]
+            self._save_entries(entries)
+        if not self.manifest_file.exists():
+            self._save_manifest({"version": 1, "last_consolidated_at": "", "last_summary": "", "changelog": []})
         if not self.memory_file.exists():
-            self.memory_file.write_text(
-                "# Research Memory\n\n"
-                "Durable hypotheses, dataset gotchas, paper takeaways, and experiment findings.\n",
-                encoding="utf-8",
-            )
+            self._sync_markdown_views(self.list_entries())
+
+    def _load_manifest(self) -> dict[str, Any]:
+        if not self.manifest_file.exists():
+            return {"version": 1, "last_consolidated_at": "", "last_summary": "", "changelog": []}
+        return yaml.safe_load(self.manifest_file.read_text(encoding="utf-8")) or {}
+
+    def _save_manifest(self, manifest: dict[str, Any]) -> None:
+        self.manifest_file.write_text(yaml.safe_dump(manifest, sort_keys=False, allow_unicode=True), encoding="utf-8")
+
+    def list_entries(self, domain: str | None = None, include_deprecated: bool = False) -> list[dict[str, Any]]:
+        if not self.entries_file.exists():
+            return []
+        entries = yaml.safe_load(self.entries_file.read_text(encoding="utf-8")) or []
+        out = [e for e in entries if include_deprecated or e.get("status", "active") != "deprecated"]
+        if domain and domain in DOMAIN_KEYS:
+            out = [e for e in out if e.get("domain") == domain]
+        return out
+
+    def _save_entries(self, entries: list[dict[str, Any]]) -> None:
+        self.entries_file.write_text(yaml.safe_dump(entries, sort_keys=False, allow_unicode=True), encoding="utf-8")
+        self._sync_markdown_views(entries)
+
+    def _sync_markdown_views(self, entries: list[dict[str, Any]]) -> None:
+        """Mirror structured YAML pack into clean human-readable Git-friendly Markdown files."""
+        summary_lines = ["# Research Memory Pack\n"]
+        for dkey, dlabel in DOMAINS:
+            items = [e for e in entries if e.get("domain") == dkey and e.get("status", "active") != "deprecated"]
+            lines = [f"# {dlabel} (`{dkey}`)\n"]
+            for e in items:
+                tr = ", ".join(e.get("triggers") or [])
+                lines.append(f"## {e['title']} (`{e['id']}` · 命中 {e.get('hit_count', 0)} 次)")
+                if tr:
+                    lines.append(f"- **触发词**: {tr}")
+                lines.append(f"- **先验**: {e.get('content', '')}")
+                if e.get("fix"):
+                    lines.append(f"- **已验证解法**: {e['fix']}")
+                lines.append("")
+            (self.domains_dir / f"{dkey}.md").write_text("\n".join(lines), encoding="utf-8")
+            if items:
+                summary_lines.append(f"## {dlabel}")
+                for e in items[:8]:
+                    summary_lines.append(f"- **{e['title']}**: {e.get('content', '')[:140]}")
+                summary_lines.append("")
+        self.memory_file.write_text("\n".join(summary_lines), encoding="utf-8")
 
     def read_memory(self) -> str:
         return self.memory_file.read_text(encoding="utf-8") if self.memory_file.exists() else ""
@@ -34,97 +144,240 @@ class MemoryService:
         self.memory_file.write_text(content, encoding="utf-8")
         return content
 
+    def upsert_entry(self, payload: dict[str, Any]) -> dict[str, Any]:
+        entries = self.list_entries(include_deprecated=True)
+        now = utc_now()
+        domain = payload.get("domain") if payload.get("domain") in DOMAIN_KEYS else "pitfall"
+        title = str(payload.get("title") or "Untitled Prior").strip()
+        content = ABS_PATH_RE.sub("~", str(payload.get("content") or "").strip())
+        fix = ABS_PATH_RE.sub("~", str(payload.get("fix") or "").strip())
+        triggers = [str(t).strip() for t in (payload.get("triggers") or []) if str(t).strip()][:10]
+
+        eid = payload.get("id")
+        target = next(
+            (e for e in entries if (eid and e["id"] == eid) or (e["domain"] == domain and e["title"].lower() == title.lower())),
+            None,
+        )
+        if target:
+            target.update({"title": title, "content": content or target.get("content", ""), "fix": fix or target.get("fix", ""), "triggers": sorted(set([*(target.get("triggers") or []), *triggers]))[:12], "status": "active", "updated_at": now})
+            saved = target
+        else:
+            saved = {
+                "id": eid or new_id("mem"), "domain": domain, "title": title, "triggers": triggers,
+                "content": content, "fix": fix, "hit_count": 0, "feedback": 0, "status": "active",
+                "created_at": now, "updated_at": now, "last_hit_at": "",
+            }
+            entries.insert(0, saved)
+        self._save_entries(entries)
+        return saved
+
+    def delete_entry(self, entry_id: str) -> bool:
+        entries = self.list_entries(include_deprecated=True)
+        kept = [e for e in entries if e["id"] != entry_id]
+        if len(kept) == len(entries):
+            return False
+        self._save_entries(kept)
+        return True
+
+    def record_feedback(self, entry_id: str, delta: int) -> dict[str, Any] | None:
+        entries = self.list_entries(include_deprecated=True)
+        for e in entries:
+            if e["id"] == entry_id:
+                e["feedback"] = int(e.get("feedback", 0)) + int(delta)
+                if e["feedback"] <= -3:
+                    e["status"] = "deprecated"
+                e["updated_at"] = utc_now()
+                self._save_entries(entries)
+                return e
+        return None
+
+    def recall(self, query: str, viewport: dict[str, Any] | None = None, top_k: int = 4) -> list[dict[str, Any]]:
+        """Explicit Prior Hit Engine: matches domain priors & pitfalls and records hit counts."""
+        entries = self.list_entries(include_deprecated=True)
+        vp = viewport or {}
+        q_low = f"{query} {vp.get('view', '')} {vp.get('filePath', '')} {vp.get('episodeId', '')}".lower()
+        q_words = {w for w in re.findall(r"[a-z0-9_]{2,}|[\u4e00-\u9fff]{2,}", q_low)}
+        boosted_domains = VIEW_DOMAIN_BOOST.get(vp.get("view", ""), set())
+
+        scored: list[tuple[float, list[str], dict[str, Any]]] = []
+        for e in entries:
+            if e.get("status", "active") != "active":
+                continue
+            matched: list[str] = []
+            score = 0.0
+            for tr in e.get("triggers") or []:
+                tl = tr.lower()
+                if tl and tl in q_low:
+                    score += 3.2
+                    matched.append(tr)
+            hay = f"{e.get('title', '')} {e.get('content', '')} {e.get('fix', '')}".lower()
+            for w in q_words:
+                if w in hay:
+                    score += 1.0
+                    if len(matched) < 4 and w not in matched:
+                        matched.append(w)
+            if e.get("domain") == "profile" and score > 0:
+                score += 0.6
+            if e.get("domain") in boosted_domains and score > 0:
+                score += 0.8
+            if score >= 1.8:
+                score += math.log1p(max(0, int(e.get("hit_count", 0)))) * 0.4 + int(e.get("feedback", 0)) * 0.6
+                scored.append((score, matched[:4], e))
+
+        scored.sort(key=lambda x: x[0], reverse=True)
+        hits: list[dict[str, Any]] = []
+        now = utc_now()
+        if scored:
+            for sc, matched, e in scored[:top_k]:
+                e["hit_count"] = int(e.get("hit_count", 0)) + 1
+                e["last_hit_at"] = now
+                hits.append({
+                    "id": e["id"], "domain": e["domain"], "title": e["title"],
+                    "content": e["content"], "fix": e.get("fix", ""),
+                    "hit_count": e["hit_count"], "feedback": e.get("feedback", 0),
+                    "matched_terms": matched, "score": round(sc, 2),
+                })
+            self._save_entries(entries)
+        return hits
+
+    async def run_sleep_consolidation(self, cfg: AppConfig) -> dict[str, Any]:
+        """Idle/on-demand Dream Consolidation: summarize unconsolidated chats via cheap API (e.g. DeepSeek)."""
+        if self.is_consolidating:
+            return {"status": "busy", "processed": 0}
+        msgs = self.db.list_unconsolidated_messages(limit=160)
+        if not msgs:
+            return {"status": "nothing_new", "processed": 0, "added": 0}
+
+        self.is_consolidating = True
+        try:
+            existing = self.list_entries()
+            ops: list[dict[str, Any]] = []
+            summary = ""
+            cc = cfg.consolidator
+
+            if cc.api_key or "127.0.0.1" in cc.base_url or "localhost" in cc.base_url:
+                transcript = "\n".join(f"[{m['role']}] {m['content'][:700]}" for m in msgs[-60:])
+                exist_brief = "\n".join(f"- ({e['domain']}) {e['title']}" for e in existing[:40])
+                prompt = (
+                    "你是具身智能科研记忆整理助手。请阅读以下今天未整理的对话，提取值得长期记住的个人科研先验、硬件/数据/训练习惯、以及遇到并解决过的坑。\n"
+                    "要求：1) 剥离具体机器绝对路径，保证可跨机器迁移；2) 避免和已有条目重复，若补充已有条目请复用其 title；3) 只输出严格 JSON：\n"
+                    '{"summary": "一句话总结今天沉淀", "operations": [{"domain": "pitfall|hardware_robot|data_pipeline|vla_training|sim_real|papers_ideas|profile", "title": "简短标题", "triggers": ["关键词1", "关键词2"], "content": "具体先验/现象", "fix": "若为踩坑则写已验证解法，否则空字符串"}]}\n\n'
+                    f"## 已有记忆\n{exist_brief or '(无)'}\n\n## 今日对话\n{transcript}"
+                )
+                headers = {"content-type": "application/json", **({"authorization": f"Bearer {cc.api_key}"} if cc.api_key else {})}
+                async with httpx.AsyncClient(timeout=90.0) as client:
+                    r = await client.post(
+                        f"{cc.base_url.rstrip('/')}/chat/completions",
+                        headers=headers,
+                        json={"model": cc.model, "temperature": 0.1, "messages": [{"role": "user", "content": prompt}]},
+                    )
+                    r.raise_for_status()
+                    raw = (((r.json().get("choices") or [{}])[0]).get("message") or {}).get("content") or ""
+                m = re.search(r"\{[\s\S]*\}", raw)
+                if m:
+                    parsed = json.loads(m.group(0))
+                    summary = str(parsed.get("summary") or "")
+                    ops = list(parsed.get("operations") or [])
+            else:
+                # Offline structured fallback when no DeepSeek/cheap API key is configured yet
+                for msg in msgs[-25:]:
+                    for ln in [x.strip("-*• ") for x in msg["content"].splitlines() if len(x.strip()) >= 24]:
+                        low = ln.lower()
+                        dom = None
+                        if any(k in low for k in ("error", "报错", "失败", "坑", "fix", "解决", "spike", "丢帧")):
+                            dom = "pitfall"
+                        elif any(k in low for k in ("manimux", "hdf5", "lerobot", "轨迹", "数据", "格式")):
+                            dom = "data_pipeline"
+                        elif any(k in low for k in ("坐标系", "夹爪", "gripper", "urdf", "标定", "hz")):
+                            dom = "hardware_robot"
+                        elif any(k in low for k in ("idea", "假设", "论文", "backbone", "vla")):
+                            dom = "papers_ideas"
+                        if dom:
+                            toks = re.findall(r"[A-Za-z0-9_]{3,}", ln)[:4]
+                            ops.append({"domain": dom, "title": ln[:48], "triggers": toks or [dom], "content": ln[:320], "fix": ""})
+                        if len(ops) >= 4:
+                            break
+                summary = f"本地规则整理了 {len(msgs)} 条消息（配置 DeepSeek API 后将启用高质量深度总结）"
+
+            saved_ids = [self.upsert_entry(op)["id"] for op in ops[:12] if op.get("title")]
+            self.db.mark_messages_consolidated([m["id"] for m in msgs])
+            manifest = self._load_manifest()
+            now = utc_now()
+            manifest["last_consolidated_at"] = now
+            manifest["last_summary"] = summary or f"整理了 {len(msgs)} 条对话，沉淀 {len(saved_ids)} 条先验"
+            manifest["changelog"] = [{"at": now, "processed": len(msgs), "saved": len(saved_ids), "summary": manifest["last_summary"]}, *(manifest.get("changelog") or [])][:20]
+            self._save_manifest(manifest)
+            return {"status": "completed", "processed": len(msgs), "saved": len(saved_ids), "summary": manifest["last_summary"]}
+        finally:
+            self.is_consolidating = False
+
+    def pack_status(self, cfg: AppConfig) -> dict[str, Any]:
+        unconsolidated = len(self.db.list_unconsolidated_messages(limit=500))
+        return {
+            "domains": [{"key": k, "label": v} for k, v in DOMAINS],
+            "entries": self.list_entries(),
+            "manifest": self._load_manifest(),
+            "unconsolidated_count": unconsolidated,
+            "idle_seconds": int(time.time() - self.last_activity_ts),
+            "idle_threshold_seconds": cfg.consolidator.idle_minutes * 60,
+            "is_consolidating": self.is_consolidating,
+        }
+
+    def export_pack_zip(self) -> bytes:
+        buf = io.BytesIO()
+        with zipfile.ZipFile(buf, "w", zipfile.ZIP_DEFLATED) as zf:
+            for p in sorted(self.pack_dir.rglob("*")):
+                if p.is_file():
+                    zf.write(p, p.relative_to(self.pack_dir).as_posix())
+        return buf.getvalue()
+
+    def import_pack_zip(self, raw_bytes: bytes) -> dict[str, Any]:
+        imported = 0
+        with zipfile.ZipFile(io.BytesIO(raw_bytes), "r") as zf:
+            if "entries.yaml" not in zf.namelist():
+                raise ValueError("Invalid memory pack: missing entries.yaml")
+            incoming = yaml.safe_load(zf.read("entries.yaml").decode("utf-8")) or []
+            for item in incoming:
+                if isinstance(item, dict) and item.get("title"):
+                    self.upsert_entry(item)
+                    imported += 1
+        return {"imported": imported, "total_entries": len(self.list_entries())}
+
+    # --- Notes & Legacy Session Consolidation ---
+
     def sync_note_file_and_links(self, note: dict[str, Any]) -> list[str]:
-        """Persist note markdown to `.robodesk/notes/` and sync `@asset_id` edges."""
         note_path = self.paths.notes_dir / f"{note['id']}.md"
         tags_str = ", ".join(note.get("tags") or [])
-        md = (
-            f"---\n"
-            f"id: {note['id']}\n"
-            f"title: {note['title']}\n"
-            f"tags: [{tags_str}]\n"
-            f"updated_at: {note['updated_at']}\n"
-            f"---\n\n"
-            f"{note.get('body', '')}\n"
-        )
-        note_path.write_text(md, encoding="utf-8")
+        note_path.write_text(f"---\nid: {note['id']}\ntitle: {note['title']}\ntags: [{tags_str}]\nupdated_at: {note['updated_at']}\n---\n\n{note.get('body', '')}\n", encoding="utf-8")
         refs = sorted(set(LINK_PATTERN.findall(note.get("body", ""))))
-        linked: list[str] = []
         for target_id in refs:
             if target_id != note["id"] and self.db.get_asset(target_id):
                 self.db.add_link(note["id"], target_id, relation="references")
-                linked.append(target_id)
-        return linked
+        return refs
 
     def propose_consolidation(self, session_id: str) -> list[dict[str, Any]]:
-        """Extract candidate durable insights from a chat session for human approval."""
         messages = self.db.list_messages(session_id, limit=60)
-        if not messages:
-            return []
-        proposals: list[dict[str, Any]] = []
-        for msg in messages[-12:]:
-            text = msg["content"].strip()
-            if len(text) < 40:
-                continue
-            lines = [ln.strip("-*• ").strip() for ln in text.splitlines() if len(ln.strip()) >= 28]
-            for ln in lines:
+        proposals = []
+        for msg in messages[-10:]:
+            for ln in [x.strip("-*• ") for x in msg["content"].splitlines() if len(x.strip()) >= 28]:
                 low = ln.lower()
-                kind = None
-                if any(k in low for k in ("hypothesis", "idea", "假设", "想法", "可以尝试", "方向")):
-                    kind = "idea"
-                elif any(k in low for k in ("spike", "fail", "anomaly", "异常", "丢帧", "漂移", "发现", "finding")):
-                    kind = "finding"
-                elif any(k in low for k in ("action space", "frame", "hz", "backbone", "paper", "论文", "结论")):
-                    kind = "takeaway"
-                if kind:
-                    proposals.append(
-                        {
-                            "category": kind,
-                            "title": ln[:72] + ("..." if len(ln) > 72 else ""),
-                            "detail": ln[:420],
-                            "source_role": msg["role"],
-                        }
-                    )
-                if len(proposals) >= 6:
+                cat = "idea" if any(k in low for k in ("idea", "假设", "想法")) else ("finding" if any(k in low for k in ("spike", "fail", "异常", "丢帧", "发现")) else None)
+                if cat:
+                    proposals.append({"category": cat, "title": ln[:68], "detail": ln[:360]})
+                if len(proposals) >= 5:
                     return proposals
         if not proposals and messages:
-            last_assistant = next((m for m in reversed(messages) if m["role"] == "assistant"), messages[-1])
-            proposals.append(
-                {
-                    "category": "takeaway",
-                    "title": f"Session summary ({utc_now()[:10]})",
-                    "detail": last_assistant["content"][:420],
-                    "source_role": last_assistant["role"],
-                }
-            )
+            last = next((m for m in reversed(messages) if m["role"] == "assistant"), messages[-1])
+            proposals.append({"category": "takeaway", "title": f"Session summary ({utc_now()[:10]})", "detail": last["content"][:360]})
         return proposals
 
-    def apply_consolidation(
-        self, items: list[dict[str, Any]], project_id: str | None = None
-    ) -> dict[str, Any]:
-        """Append approved items to MEMORY.md and optionally create Note cards."""
-        if not items:
-            return {"memory_updated": False, "created_notes": []}
-        stamp = utc_now()[:10]
-        section = [f"\n## Consolidated Insights ({stamp})"]
-        created_notes: list[dict[str, Any]] = []
+    def apply_consolidation(self, items: list[dict[str, Any]], project_id: str | None = None) -> dict[str, Any]:
+        created_notes = []
         for item in items:
-            cat = item.get("category", "finding")
-            title = item.get("title", "Untitled Insight").strip()
-            detail = item.get("detail", "").strip()
-            section.append(f"- **[{cat}] {title}**: {detail}")
+            dom = "pitfall" if item.get("category") == "finding" else "papers_ideas"
+            self.upsert_entry({"domain": dom, "title": item.get("title", "Insight"), "content": item.get("detail", ""), "triggers": [item.get("category", "idea")]})
             if item.get("create_note", True):
-                note = self.db.create_asset(
-                    "note",
-                    title,
-                    project_id=project_id,
-                    summary=detail[:160],
-                    tags=[cat, "consolidated"],
-                    body=f"### {title}\n\n{detail}\n",
-                )
+                note = self.db.create_asset("note", item.get("title", "Insight"), project_id=project_id, summary=item.get("detail", "")[:160], tags=[item.get("category", "finding")], body=f"### {item.get('title', '')}\n\n{item.get('detail', '')}\n")
                 self.sync_note_file_and_links(note)
                 created_notes.append(note)
-
-        updated = self.read_memory().rstrip() + "\n" + "\n".join(section) + "\n"
-        self.write_memory(updated)
-        return {"memory_updated": True, "created_notes": created_notes, "memory": updated}
+        return {"memory_updated": True, "created_notes": created_notes, "memory": self.read_memory()}

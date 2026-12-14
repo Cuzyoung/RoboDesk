@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
-import { BookMarked, Bot, Brain, Code2, Database, Eye, FileText, Send, Settings, Terminal } from "lucide-react";
+import { BookMarked, Bot, Brain, Code2, Database, Eye, FileText, Send, Settings, Terminal, ThumbsDown, ThumbsUp } from "lucide-react";
 import { api } from "../api";
-import type { ChatMessage, UIAction, ViewportContext } from "../types";
+import type { ChatMessage, MemoryHit, UIAction, ViewportContext } from "../types";
 
 interface Props {
   mode: "full" | "side";
@@ -83,6 +83,62 @@ function FormattedText({ text }: { text: string }) {
   );
 }
 
+function MemoryHitBar({ hits }: { hits: MemoryHit[] }) {
+  const [expanded, setExpanded] = useState<string | null>(null);
+  const [voted, setVoted] = useState<Record<string, number>>({});
+  if (!hits.length) return null;
+
+  const vote = async (id: string, delta: number) => {
+    await api.feedbackMemoryEntry(id, delta);
+    setVoted((v) => ({ ...v, [id]: delta }));
+  };
+
+  return (
+    <div className="mb-3 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2">
+      <div className="flex flex-wrap items-center gap-1.5">
+        <span className="inline-flex items-center gap-1 text-xs font-semibold text-amber-300">
+          <Brain className="h-3.5 w-3.5" /> 命中 {hits.length} 条个人先验:
+        </span>
+        {hits.map((h) => (
+          <button
+            key={h.id}
+            onClick={() => setExpanded(expanded === h.id ? null : h.id)}
+            className="rounded-md bg-zinc-950/80 px-2 py-0.5 text-xs text-amber-100 ring-1 ring-amber-500/30 hover:ring-amber-400"
+          >
+            [{h.domain}] {h.title} <span className="mono text-amber-400">×{h.hit_count}</span>
+          </button>
+        ))}
+      </div>
+      {expanded &&
+        hits
+          .filter((h) => h.id === expanded)
+          .map((h) => (
+            <div key={h.id} className="mt-2 rounded-lg bg-zinc-950/90 p-2.5 text-xs text-zinc-200">
+              <div className="leading-relaxed">{h.content}</div>
+              {h.fix && <div className="mt-1 text-emerald-300">已验证解法：{h.fix}</div>}
+              <div className="mt-2 flex items-center justify-between text-zinc-400">
+                <span className="mono">命中词: {(h.matched_terms || []).join(", ")}</span>
+                <div className="flex gap-1.5">
+                  <button
+                    onClick={() => vote(h.id, 1)}
+                    className={`inline-flex items-center gap-1 rounded px-2 py-0.5 ${voted[h.id] === 1 ? "bg-emerald-500/30 text-emerald-200" : "bg-zinc-800 hover:text-white"}`}
+                  >
+                    <ThumbsUp className="h-3 w-3" /> 有用
+                  </button>
+                  <button
+                    onClick={() => vote(h.id, -2)}
+                    className={`inline-flex items-center gap-1 rounded px-2 py-0.5 ${voted[h.id] === -2 ? "bg-rose-500/30 text-rose-200" : "bg-zinc-800 hover:text-white"}`}
+                  >
+                    <ThumbsDown className="h-3 w-3" /> 误命中
+                  </button>
+                </div>
+              </div>
+            </div>
+          ))}
+    </div>
+  );
+}
+
 export function AgentPanel({
   mode,
   sessionId,
@@ -102,6 +158,7 @@ export function AgentPanel({
   const [streaming, setStreaming] = useState(false);
   const [liveText, setLiveText] = useState("");
   const [liveTools, setLiveTools] = useState<string[]>([]);
+  const [liveHits, setLiveHits] = useState<MemoryHit[]>([]);
   const endRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -120,6 +177,7 @@ export function AgentPanel({
     setStreaming(true);
     setLiveText("");
     setLiveTools([]);
+    setLiveHits([]);
 
     setMessages((prev) => [
       ...prev,
@@ -137,6 +195,8 @@ export function AgentPanel({
       await api.streamChat(sessionId, prompt, viewport, (ev) => {
         if (ev.type === "session" && ev.session_id && ev.session_id !== sessionId) {
           onSessionChange(ev.session_id);
+        } else if (ev.type === "memory_hits" && ev.hits) {
+          setLiveHits(ev.hits);
         } else if (ev.type === "delta") {
           setLiveText((t) => t + ev.text);
         } else if (ev.type === "tool_start") {
@@ -147,6 +207,7 @@ export function AgentPanel({
           setMessages((prev) => [...prev, ev.message]);
           setLiveText("");
           setLiveTools([]);
+          setLiveHits([]);
           onRefreshAll();
         }
       });
@@ -257,6 +318,9 @@ export function AgentPanel({
                     : "rounded-2xl border border-zinc-800/90 bg-zinc-900/60 px-5 py-4 text-zinc-100"
                 }
               >
+                {m.role === "assistant" && m.memory_hits && m.memory_hits.length > 0 && (
+                  <MemoryHitBar hits={m.memory_hits} />
+                )}
                 {m.tool_calls && m.tool_calls.length > 0 && (
                   <div className="mb-3 flex flex-wrap gap-1.5">
                     {m.tool_calls.map((tc, i) => (
@@ -280,6 +344,7 @@ export function AgentPanel({
 
           {streaming && (
             <div className="rounded-2xl border border-sky-500/40 bg-zinc-900/80 px-5 py-4 text-zinc-100">
+              {liveHits.length > 0 && <MemoryHitBar hits={liveHits} />}
               {liveTools.length > 0 && (
                 <div className="mb-2.5 flex flex-wrap gap-1.5">
                   {liveTools.map((t, i) => (

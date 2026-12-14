@@ -93,8 +93,51 @@ def test_full_workbench_api(tmp_path: Path) -> None:
     assert "highlight_time_range" in stream.text
     assert "Episode Velocity Summary" in stream.text or "ep_002" in stream.text
 
-    # 7. Memory consolidation
-    props = client.post("/api/memory/consolidate/propose", json={"session_id": sess}).json()["proposals"]
-    assert len(props) >= 1
-    applied = client.post("/api/memory/consolidate/apply", json={"items": props[:1]}).json()
-    assert applied["memory_updated"] is True
+    # 7. Multi-domain priors, explicit recall hit, feedback, sleep consolidation & portable zip pack
+    added = client.post(
+        "/api/memory/entries",
+        json={
+            "domain": "pitfall",
+            "title": "ManiMux USB camera drop",
+            "triggers": ["ManiMux", "usb", "drop"],
+            "content": "Camera stream drops when hub bandwidth saturates.",
+            "fix": "Split cameras across separate root USB3 controllers.",
+        },
+    ).json()
+    assert added["domain"] == "pitfall"
+
+    hit_stream = client.post(
+        "/api/chat/stream",
+        json={"session_id": sess, "message": "ManiMux usb drop 怎么处理", "viewport": {"view": "data"}},
+    )
+    assert hit_stream.status_code == 200
+    assert "memory_hits" in hit_stream.text
+    assert "ManiMux USB camera drop" in hit_stream.text
+
+    fb = client.post(f"/api/memory/entries/{added['id']}/feedback", json={"delta": 1}).json()
+    assert fb["feedback"] == 1
+
+    sleep = client.post("/api/memory/sleep-now").json()
+    assert sleep["status"] in ("completed", "nothing_new")
+
+    exported = client.get("/api/memory/export")
+    assert exported.status_code == 200 and len(exported.content) > 100
+
+    # Cross-machine import into a brand-new workspace
+    app2 = create_app(workspace_root=tmp_path / "ws_other_machine", seed_demo=False, default_provider="local_heuristic")
+    c2 = TestClient(app2)
+    imp = c2.post("/api/memory/import", content=exported.content).json()
+    assert imp["imported"] >= 1
+    assert any(e["title"] == "ManiMux USB camera drop" for e in c2.get("/api/memory/pack").json()["entries"])
+
+
+def test_core_loc_never_exceeds_7000() -> None:
+    root = Path(__file__).resolve().parent.parent
+    files = [
+        *(root / "robodesk").glob("*.py"),
+        *(root / "web" / "src").rglob("*.ts"),
+        *(root / "web" / "src").rglob("*.tsx"),
+        *(root / "web" / "src").rglob("*.css"),
+    ]
+    total_lines = sum(len(p.read_text(encoding="utf-8").splitlines()) for p in files)
+    assert total_lines <= 7000, f"Core LOC budget exceeded: {total_lines} > 7000"

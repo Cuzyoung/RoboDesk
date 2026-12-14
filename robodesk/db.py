@@ -121,10 +121,15 @@ class Database:
                 );
                 """
             )
-            try:
-                conn.execute("ALTER TABLE sessions ADD COLUMN external_thread_id TEXT")
-            except sqlite3.OperationalError:
-                pass
+            for ddl in (
+                "ALTER TABLE sessions ADD COLUMN external_thread_id TEXT",
+                "ALTER TABLE messages ADD COLUMN memory_hits_json TEXT DEFAULT '[]'",
+                "ALTER TABLE messages ADD COLUMN consolidated INTEGER DEFAULT 0",
+            ):
+                try:
+                    conn.execute(ddl)
+                except sqlite3.OperationalError:
+                    pass
 
     @staticmethod
     def _row_to_asset(row: sqlite3.Row) -> dict[str, Any]:
@@ -353,18 +358,19 @@ class Database:
     def append_message(
         self, session_id: str, role: str, content: str, *,
         viewport: dict[str, Any] | None = None, tool_calls: list[dict[str, Any]] | None = None,
-        ui_actions: list[dict[str, Any]] | None = None,
+        ui_actions: list[dict[str, Any]] | None = None, memory_hits: list[dict[str, Any]] | None = None,
     ) -> dict[str, Any]:
         mid, now = new_id("msg"), utc_now()
         with self.connect() as conn:
             conn.execute(
-                "INSERT INTO messages (id, session_id, role, content, viewport_json, tool_calls_json, ui_actions_json, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)",
-                (mid, session_id, role, content, json.dumps(viewport or {}, ensure_ascii=False), json.dumps(tool_calls or [], ensure_ascii=False), json.dumps(ui_actions or [], ensure_ascii=False), now),
+                "INSERT INTO messages (id, session_id, role, content, viewport_json, tool_calls_json, ui_actions_json, memory_hits_json, consolidated, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?)",
+                (mid, session_id, role, content, json.dumps(viewport or {}, ensure_ascii=False), json.dumps(tool_calls or [], ensure_ascii=False), json.dumps(ui_actions or [], ensure_ascii=False), json.dumps(memory_hits or [], ensure_ascii=False), now),
             )
             conn.execute("UPDATE sessions SET updated_at = ? WHERE id = ?", (now, session_id))
         return {
             "id": mid, "session_id": session_id, "role": role, "content": content,
-            "viewport": viewport or {}, "tool_calls": tool_calls or [], "ui_actions": ui_actions or [], "created_at": now,
+            "viewport": viewport or {}, "tool_calls": tool_calls or [], "ui_actions": ui_actions or [],
+            "memory_hits": memory_hits or [], "created_at": now,
         }
 
     def list_messages(self, session_id: str, limit: int = 120) -> list[dict[str, Any]]:
@@ -374,10 +380,27 @@ class Database:
                 {
                     "id": r["id"], "session_id": r["session_id"], "role": r["role"], "content": r["content"],
                     "viewport": json.loads(r["viewport_json"] or "{}"), "tool_calls": json.loads(r["tool_calls_json"] or "[]"),
-                    "ui_actions": json.loads(r["ui_actions_json"] or "[]"), "created_at": r["created_at"],
+                    "ui_actions": json.loads(r["ui_actions_json"] or "[]"),
+                    "memory_hits": json.loads(r["memory_hits_json"] or "[]") if "memory_hits_json" in r.keys() else [],
+                    "created_at": r["created_at"],
                 }
                 for r in rows
             ]
+
+    def list_unconsolidated_messages(self, limit: int = 200) -> list[dict[str, Any]]:
+        with self.connect() as conn:
+            rows = conn.execute(
+                "SELECT id, session_id, role, content, viewport_json, created_at FROM messages WHERE COALESCE(consolidated, 0) = 0 ORDER BY created_at ASC LIMIT ?",
+                (limit,),
+            ).fetchall()
+            return [dict(r) for r in rows]
+
+    def mark_messages_consolidated(self, message_ids: list[str]) -> None:
+        if not message_ids:
+            return
+        placeholders = ",".join("?" for _ in message_ids)
+        with self.connect() as conn:
+            conn.execute(f"UPDATE messages SET consolidated = 1 WHERE id IN ({placeholders})", message_ids)
 
     def upsert_workflow_run(
         self, run_id: str, workflow: str, target_id: str | None, status: str,

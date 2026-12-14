@@ -278,6 +278,7 @@ class RoboticsAgent:
         session_id: str,
         user_message: str,
         viewport: dict[str, Any],
+        memory_hits: list[dict[str, Any]],
         tool_calls_log: list[dict[str, Any]],
         ui_actions: list[dict[str, Any]],
     ) -> AsyncIterator[dict[str, Any]]:
@@ -289,6 +290,10 @@ class RoboticsAgent:
 
         sess = self.db.get_session(session_id) or {}
         thread_id = sess.get("external_thread_id")
+        hits_block = "\n".join(
+            f"- [{h['domain']}] {h['title']}: {h['content']}" + (f" (已验证解法: {h['fix']})" if h.get("fix") else "")
+            for h in memory_hits
+        )
 
         if not thread_id:
             assets = self.db.list_assets(limit=30)
@@ -298,6 +303,7 @@ class RoboticsAgent:
             )
             preamble = (
                 f"{self.assemble_system_prompt(user_message, viewport, cfg)}\n"
+                f"## Recalled Personal Robotics Priors (Matched This Turn)\n{hits_block or '(none)'}\n\n"
                 "## Registered RoboDesk Assets\n"
                 f"{asset_lines or '(none yet)'}\n\n"
                 "## Updating the RoboDesk UI Desk\n"
@@ -321,7 +327,8 @@ class RoboticsAgent:
             prompt_payload = preamble
         else:
             vp_str = json.dumps(viewport or {}, ensure_ascii=False)
-            prompt_payload = f"[RoboDesk Viewport: {vp_str}]\n\n{user_message}"
+            hit_hdr = f"\n[Recalled Priors]\n{hits_block}\n" if hits_block else ""
+            prompt_payload = f"[RoboDesk Viewport: {vp_str}]{hit_hdr}\n{user_message}"
             cmd = [codex_bin, "exec", "resume", "--json", "--skip-git-repo-check"]
             if cfg.model.model and cfg.model.model not in ("gpt-4o-mini", "gpt-4o"):
                 cmd.extend(["-m", cfg.model.model])
@@ -391,8 +398,9 @@ class RoboticsAgent:
     async def stream_turn(
         self, session_id: str, user_message: str, viewport: dict[str, Any]
     ) -> AsyncIterator[dict[str, Any]]:
-        """Stream an assistant turn as structured events (delta, tool, ui_action, done)."""
+        """Stream an assistant turn as structured events (memory_hits, delta, tool, ui_action, done)."""
         cfg: AppConfig = self.get_config()
+        self.memory.touch_activity()
         is_first_msg = len(self.db.list_messages(session_id, limit=2)) == 0
         self.db.append_message(session_id, "user", user_message, viewport=viewport)
         if is_first_msg and cfg.model.provider != "codex_cli":
@@ -400,13 +408,17 @@ class RoboticsAgent:
             self.db.set_session_thread(session_id, sess.get("external_thread_id") or "", title=user_message.strip()[:40])
         history = self.db.list_messages(session_id, limit=24)
 
+        memory_hits = self.memory.recall(user_message, viewport, top_k=4)
+        if memory_hits:
+            yield {"type": "memory_hits", "hits": memory_hits}
+
         tool_calls_log: list[dict[str, Any]] = []
         ui_actions: list[dict[str, Any]] = []
         chunks: list[str] = []
 
         if cfg.model.provider == "codex_cli":
             async for ev in self._run_codex_cli(
-                cfg, session_id, user_message, viewport, tool_calls_log, ui_actions
+                cfg, session_id, user_message, viewport, memory_hits, tool_calls_log, ui_actions
             ):
                 if ev["type"] == "delta":
                     chunks.append(ev["text"])
@@ -441,8 +453,9 @@ class RoboticsAgent:
             viewport=viewport,
             tool_calls=tool_calls_log,
             ui_actions=ui_actions,
+            memory_hits=memory_hits,
         )
-        yield {"type": "done", "message": saved, "ui_actions": ui_actions}
+        yield {"type": "done", "message": saved, "ui_actions": ui_actions, "memory_hits": memory_hits}
 
     async def _run_local_assistant(
         self, prompt: str, viewport: dict[str, Any], tool_calls_log: list[dict[str, Any]], ui_actions: list[dict[str, Any]]

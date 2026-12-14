@@ -103,6 +103,19 @@ export const api = {
   getMemory: () => req<{ content: string }>("/api/memory"),
   saveMemory: (content: string) =>
     req<{ content: string }>("/api/memory", { method: "PUT", body: JSON.stringify({ content }) }),
+  getMemoryPack: () => req<any>("/api/memory/pack"),
+  upsertMemoryEntry: (payload: Record<string, any>) =>
+    req<any>("/api/memory/entries", { method: "POST", body: JSON.stringify(payload) }),
+  feedbackMemoryEntry: (id: string, delta: number) =>
+    req<any>(`/api/memory/entries/${id}/feedback`, { method: "POST", body: JSON.stringify({ delta }) }),
+  deleteMemoryEntry: (id: string) =>
+    req<{ deleted: boolean }>(`/api/memory/entries/${id}`, { method: "DELETE" }),
+  sleepConsolidateNow: () => req<any>("/api/memory/sleep-now", { method: "POST" }),
+  importMemoryPack: async (file: File) => {
+    const res = await fetch("/api/memory/import", { method: "POST", body: await file.arrayBuffer() });
+    if (!res.ok) throw new Error(await res.text());
+    return res.json();
+  },
   proposeMemory: (session_id: string) =>
     req<{ proposals: Array<{ category: string; title: string; detail: string }> }>(
       "/api/memory/consolidate/propose",

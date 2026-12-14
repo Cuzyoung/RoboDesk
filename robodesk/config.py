@@ -27,6 +27,14 @@ class ModelSettings(BaseModel):
     codex_sandbox: Literal["read-only", "workspace-write", "danger-full-access"] = "read-only"
 
 
+class ConsolidatorSettings(BaseModel):
+    enabled: bool = True
+    idle_minutes: int = 30
+    base_url: str = "https://api.deepseek.com/v1"
+    api_key: str = ""
+    model: str = "deepseek-chat"
+
+
 class AppConfig(BaseModel):
     workspace_name: str = "My RoboDesk"
     workspace_root: str = ""
@@ -35,6 +43,7 @@ class AppConfig(BaseModel):
     )
     editor_command: str = "code"
     model: ModelSettings = Field(default_factory=ModelSettings)
+    consolidator: ConsolidatorSettings = Field(default_factory=ConsolidatorSettings)
 
 
 def to_local_uri(path: Path | str) -> str:
@@ -131,10 +140,11 @@ def save_config(paths: WorkspacePaths, cfg: AppConfig) -> AppConfig:
 
 def public_config_dict(cfg: AppConfig) -> dict:
     data = cfg.model_dump()
-    key = data["model"].pop("api_key", "")
-    data["model"]["has_api_key"] = bool(key)
+    for section in ("model", "consolidator"):
+        key = data[section].pop("api_key", "")
+        data[section]["has_api_key"] = bool(key)
+        data[section]["api_key_preview"] = (
+            f"{key[:4]}...{key[-4:]}" if len(key) >= 10 else ("***" if key else "")
+        )
     data["model"]["codex_available"] = has_codex_cli()
-    data["model"]["api_key_preview"] = (
-        f"{key[:4]}...{key[-4:]}" if len(key) >= 10 else ("***" if key else "")
-    )
     return data

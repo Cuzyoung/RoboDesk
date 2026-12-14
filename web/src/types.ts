@@ -81,6 +81,32 @@ export interface SignalPayload {
   series: Record<string, SignalSeries>;
 }
 
+export interface MemoryHit {
+  id: string;
+  domain: string;
+  title: string;
+  content: string;
+  fix?: string;
+  hit_count: number;
+  feedback?: number;
+  matched_terms?: string[];
+  score?: number;
+}
+
+export interface MemoryEntry {
+  id: string;
+  domain: string;
+  title: string;
+  triggers: string[];
+  content: string;
+  fix?: string;
+  hit_count: number;
+  feedback: number;
+  status: string;
+  updated_at: string;
+  last_hit_at?: string;
+}
+
 export interface ChatMessage {
   id: string;
   session_id: string;
@@ -89,6 +115,7 @@ export interface ChatMessage {
   viewport?: ViewportContext;
   tool_calls?: Array<{ name: string; args?: any; result?: any }>;
   ui_actions?: UIAction[];
+  memory_hits?: MemoryHit[];
   created_at: string;
 }
 
@@ -118,6 +145,14 @@ export interface PublicConfig {
     temperature: number;
     codex_sandbox?: "read-only" | "workspace-write" | "danger-full-access";
     codex_available?: boolean;
+    has_api_key: boolean;
+    api_key_preview: string;
+  };
+  consolidator?: {
+    enabled: boolean;
+    idle_minutes: number;
+    base_url: string;
+    model: string;
     has_api_key: boolean;
     api_key_preview: string;
   };

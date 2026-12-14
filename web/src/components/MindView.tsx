@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
-import { BookMarked, Check, Link2, Plus, Save, Sparkles } from "lucide-react";
+import { BookMarked, Brain, Download, Link2, Moon, Plus, Save, Trash2, Upload } from "lucide-react";
 import { api } from "../api";
-import type { Asset, ViewportContext } from "../types";
+import type { Asset, MemoryEntry, ViewportContext } from "../types";
 
 interface Props {
   assets: Asset[];
@@ -12,21 +12,27 @@ interface Props {
   onRefreshAssets: () => void;
 }
 
-export function MindView({
-  assets,
-  notes,
-  sessionId,
-  viewport,
-  onUpdateViewport,
-  onRefreshAssets,
-}: Props) {
-  const [tab, setTab] = useState<"notes" | "memory">("notes");
+export function MindView({ assets, notes, viewport, onUpdateViewport, onRefreshAssets }: Props) {
+  const [tab, setTab] = useState<"priors" | "notes" | "memory">("priors");
+  const [pack, setPack] = useState<any>(null);
+  const [domainFilter, setDomainFilter] = useState("all");
+  const [sleeping, setSleeping] = useState(false);
+  const [banner, setBanner] = useState("");
+  const [adding, setAdding] = useState(false);
+  const [draft, setDraft] = useState({ domain: "pitfall", title: "", triggers: "", content: "", fix: "" });
+
   const activeNote = notes.find((n) => n.id === viewport.noteId) || notes[0];
   const [title, setTitle] = useState("");
   const [body, setBody] = useState("");
   const [memoryText, setMemoryText] = useState("");
   const [saving, setSaving] = useState(false);
-  const [proposals, setProposals] = useState<Array<{ category: string; title: string; detail: string; checked?: boolean }>>([]);
+
+  const loadPack = () => api.getMemoryPack().then(setPack);
+
+  useEffect(() => {
+    loadPack();
+    api.getMemory().then((r) => setMemoryText(r.content));
+  }, []);
 
   useEffect(() => {
     if (activeNote) {
@@ -36,12 +42,38 @@ export function MindView({
     }
   }, [activeNote?.id]);
 
-  useEffect(() => {
-    api.getMemory().then((r) => setMemoryText(r.content));
-  }, []);
+  const runSleepNow = async () => {
+    setSleeping(true);
+    setBanner("");
+    try {
+      const r = await api.sleepConsolidateNow();
+      setBanner(r.summary || (r.status === "nothing_new" ? "暂无新的未整理对话。" : `完成整理 (${r.saved || 0} 条)`));
+      await loadPack();
+      api.getMemory().then((m) => setMemoryText(m.content));
+    } catch (e: any) {
+      setBanner(`总结失败：${e.message}`);
+    } finally {
+      setSleeping(false);
+    }
+  };
+
+  const handleImport = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      const r = await api.importMemoryPack(file);
+      setBanner(`已导入 ${r.imported} 条先验记忆（当前共 ${r.total_entries} 条）。`);
+      loadPack();
+    } catch (err: any) {
+      setBanner(`导入失败：${err.message}`);
+    }
+    e.target.value = "";
+  };
 
   const assetMap = Object.fromEntries(assets.map((a) => [a.id, a]));
   const linkedIds = Array.from(new Set((body.match(/@([a-z]{3}_[0-9a-f]{6,12})/g) || []).map((s) => s.slice(1))));
+  const entries: MemoryEntry[] = pack?.entries || [];
+  const visibleEntries = domainFilter === "all" ? entries : entries.filter((e) => e.domain === domainFilter);
 
   const jumpToAsset = (a: Asset) => {
     if (a.kind === "dataset") onUpdateViewport({ view: "data", datasetId: a.id });
@@ -55,6 +87,12 @@ export function MindView({
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-800 px-5 py-3">
         <div className="flex rounded-lg border border-zinc-700 bg-zinc-900 p-0.5 text-sm">
           <button
+            onClick={() => setTab("priors")}
+            className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1 ${tab === "priors" ? "bg-zinc-800 text-white" : "text-zinc-400"}`}
+          >
+            <Brain className="h-4 w-4 text-amber-400" /> 领域先验 & 踩坑库 ({entries.length})
+          </button>
+          <button
             onClick={() => setTab("notes")}
             className={`rounded-md px-3 py-1 ${tab === "notes" ? "bg-zinc-800 text-white" : "text-zinc-400"}`}
           >
@@ -64,89 +102,171 @@ export function MindView({
             onClick={() => setTab("memory")}
             className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1 ${tab === "memory" ? "bg-zinc-800 text-white" : "text-zinc-400"}`}
           >
-            <BookMarked className="h-4 w-4" /> 长期记忆 MEMORY.md
+            <BookMarked className="h-4 w-4" /> MEMORY.md
           </button>
         </div>
-        <div className="flex items-center gap-2">
+
+        <div className="flex flex-wrap items-center gap-2">
           <button
-            onClick={async () => {
-              if (!sessionId) return;
-              const res = await api.proposeMemory(sessionId);
-              setProposals(res.proposals.map((p) => ({ ...p, checked: true })));
-            }}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-amber-500/20 px-3.5 py-1.5 text-sm font-medium text-amber-300 hover:bg-amber-500/30"
+            onClick={runSleepNow}
+            disabled={sleeping}
+            className="inline-flex items-center gap-1.5 rounded-lg bg-amber-500/20 px-3 py-1.5 text-xs font-medium text-amber-200 hover:bg-amber-500/30 disabled:opacity-50"
           >
-            <Sparkles className="h-4 w-4" /> 从对话沉淀科研记忆
+            <Moon className="h-3.5 w-3.5" />
+            {sleeping ? "总结中..." : `立即总结 (${pack?.unconsolidated_count ?? 0} 条未整理)`}
           </button>
-          {tab === "notes" && (
-            <button
-              onClick={async () => {
-                const created = await api.createAsset({
-                  kind: "note",
-                  title: "新的科研想法",
-                  tags: ["idea"],
-                  body: "## 想法与假设\n\n点击上方按钮可用 `@` 关联本地数据集、论文或代码。\n",
-                });
-                onRefreshAssets();
-                onUpdateViewport({ noteId: created.id });
-              }}
-              className="inline-flex items-center gap-1 rounded-lg bg-zinc-800 px-3.5 py-1.5 text-sm text-zinc-100 hover:bg-zinc-700"
-            >
-              <Plus className="h-4 w-4" /> 新建灵感
-            </button>
-          )}
+          <a
+            href="/api/memory/export"
+            className="inline-flex items-center gap-1 rounded-lg border border-zinc-700 bg-zinc-900 px-2.5 py-1.5 text-xs text-zinc-200 hover:bg-zinc-800"
+          >
+            <Download className="h-3.5 w-3.5" /> 导出迁移包
+          </a>
+          <label className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-zinc-700 bg-zinc-900 px-2.5 py-1.5 text-xs text-zinc-200 hover:bg-zinc-800">
+            <Upload className="h-3.5 w-3.5" /> 导入迁移包
+            <input type="file" accept=".zip" onChange={handleImport} className="hidden" />
+          </label>
         </div>
       </div>
 
-      {proposals.length > 0 && (
-        <div className="border-b border-amber-500/40 bg-amber-500/10 p-4">
-          <div className="mb-2.5 flex items-center justify-between">
-            <span className="text-sm font-semibold text-amber-200">候选科研记忆（勾选确认后再写入）</span>
-            <div className="flex gap-2">
-              <button onClick={() => setProposals([])} className="text-sm text-zinc-300 hover:text-white">
-                忽略
-              </button>
+      {banner && (
+        <div className="border-b border-amber-500/30 bg-amber-500/10 px-5 py-2 text-xs text-amber-200">
+          {banner}
+        </div>
+      )}
+
+      {tab === "priors" && (
+        <div className="flex-1 space-y-4 overflow-y-auto p-5">
+          <div className="flex flex-wrap items-center justify-between gap-2">
+            <div className="flex flex-wrap gap-1.5">
               <button
-                onClick={async () => {
-                  const chosen = proposals.filter((p) => p.checked);
-                  if (!chosen.length) return;
-                  const res = await api.applyMemory(chosen);
-                  if (res.memory) setMemoryText(res.memory);
-                  setProposals([]);
-                  onRefreshAssets();
-                }}
-                className="inline-flex items-center gap-1 rounded-lg bg-amber-500 px-3 py-1.5 text-sm font-semibold text-zinc-950"
+                onClick={() => setDomainFilter("all")}
+                className={`rounded-lg px-3 py-1 text-xs ${domainFilter === "all" ? "bg-amber-500/20 text-amber-200" : "bg-zinc-900 text-zinc-300"}`}
               >
-                <Check className="h-4 w-4" /> 写入记忆
+                全部 ({entries.length})
               </button>
+              {(pack?.domains || []).map((d: any) => (
+                <button
+                  key={d.key}
+                  onClick={() => setDomainFilter(d.key)}
+                  className={`rounded-lg px-3 py-1 text-xs ${domainFilter === d.key ? "bg-amber-500/20 text-amber-200" : "bg-zinc-900 text-zinc-300"}`}
+                >
+                  {d.label} ({entries.filter((e) => e.domain === d.key).length})
+                </button>
+              ))}
             </div>
+            <button
+              onClick={() => setAdding((v) => !v)}
+              className="inline-flex items-center gap-1 rounded-lg bg-zinc-800 px-3 py-1.5 text-xs text-zinc-100 hover:bg-zinc-700"
+            >
+              <Plus className="h-3.5 w-3.5" /> 手动添加先验/踩坑
+            </button>
           </div>
-          <div className="space-y-2">
-            {proposals.map((p, idx) => (
-              <label key={idx} className="flex items-start gap-2.5 rounded-lg bg-zinc-950 p-3 text-sm">
+
+          {pack?.manifest?.last_summary && (
+            <div className="rounded-xl border border-zinc-800 bg-zinc-900/60 px-4 py-2.5 text-xs text-zinc-300">
+              最近一次闲时整理（{pack.manifest.last_consolidated_at?.slice(0, 16)}）：{pack.manifest.last_summary}
+            </div>
+          )}
+
+          {adding && (
+            <div className="space-y-2.5 rounded-xl border border-amber-500/40 bg-zinc-900 p-4">
+              <div className="grid gap-2.5 sm:grid-cols-2">
+                <select
+                  value={draft.domain}
+                  onChange={(e) => setDraft({ ...draft, domain: e.target.value })}
+                  className="rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2 text-sm text-zinc-100"
+                >
+                  {(pack?.domains || []).map((d: any) => (
+                    <option key={d.key} value={d.key}>{d.label}</option>
+                  ))}
+                </select>
                 <input
-                  type="checkbox"
-                  checked={!!p.checked}
-                  onChange={(e) =>
-                    setProposals(proposals.map((x, i) => (i === idx ? { ...x, checked: e.target.checked } : x)))
-                  }
-                  className="mt-1"
+                  value={draft.title}
+                  onChange={(e) => setDraft({ ...draft, title: e.target.value })}
+                  placeholder="标题（如：ManiMux 夹爪数值范围约定）"
+                  className="rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2 text-sm text-zinc-100"
                 />
-                <div>
-                  <span className="mono mr-2 rounded bg-zinc-800 px-1.5 py-0.5 text-xs text-amber-300">{p.category}</span>
-                  <span className="font-medium text-white">{p.title}</span>
-                  <p className="mt-1 text-zinc-300">{p.detail}</p>
+              </div>
+              <input
+                value={draft.triggers}
+                onChange={(e) => setDraft({ ...draft, triggers: e.target.value })}
+                placeholder="触发关键词（逗号分隔，如：ManiMux, gripper, 夹爪）"
+                className="w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2 text-sm text-zinc-100"
+              />
+              <textarea
+                rows={2}
+                value={draft.content}
+                onChange={(e) => setDraft({ ...draft, content: e.target.value })}
+                placeholder="具体先验知识 / 遇到的问题现象"
+                className="w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2 text-sm text-zinc-100"
+              />
+              <input
+                value={draft.fix}
+                onChange={(e) => setDraft({ ...draft, fix: e.target.value })}
+                placeholder="已验证解法（可选，踩坑条目推荐填写）"
+                className="w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2 text-sm text-zinc-100"
+              />
+              <div className="flex justify-end gap-2">
+                <button onClick={() => setAdding(false)} className="px-3 py-1.5 text-xs text-zinc-400">取消</button>
+                <button
+                  onClick={async () => {
+                    if (!draft.title.trim()) return;
+                    await api.upsertMemoryEntry({
+                      ...draft,
+                      triggers: draft.triggers.split(/[,，]/).map((s) => s.trim()).filter(Boolean),
+                    });
+                    setDraft({ domain: "pitfall", title: "", triggers: "", content: "", fix: "" });
+                    setAdding(false);
+                    loadPack();
+                  }}
+                  className="rounded-lg bg-amber-500 px-4 py-1.5 text-xs font-semibold text-zinc-950"
+                >
+                  保存先验
+                </button>
+              </div>
+            </div>
+          )}
+
+          <div className="grid gap-3 md:grid-cols-2">
+            {visibleEntries.map((e) => (
+              <div key={e.id} className="rounded-xl border border-zinc-800 bg-zinc-900/60 p-4">
+                <div className="flex items-start justify-between gap-2">
+                  <div>
+                    <span className="mono rounded bg-amber-500/15 px-2 py-0.5 text-xs text-amber-300">{e.domain}</span>
+                    <span className="mono ml-2 text-xs text-zinc-400">命中 ×{e.hit_count}</span>
+                  </div>
+                  <button
+                    onClick={async () => {
+                      await api.deleteMemoryEntry(e.id);
+                      loadPack();
+                    }}
+                    className="text-zinc-500 hover:text-rose-400"
+                  >
+                    <Trash2 className="h-4 w-4" />
+                  </button>
                 </div>
-              </label>
+                <h4 className="mt-2 text-sm font-semibold text-white">{e.title}</h4>
+                <p className="mt-1 text-sm leading-relaxed text-zinc-300">{e.content}</p>
+                {e.fix && <p className="mt-1.5 text-xs text-emerald-300">✓ 解法：{e.fix}</p>}
+                {e.triggers?.length > 0 && (
+                  <div className="mt-2.5 flex flex-wrap gap-1">
+                    {e.triggers.map((t) => (
+                      <span key={t} className="mono rounded bg-zinc-800 px-2 py-0.5 text-xs text-zinc-300">
+                        {t}
+                      </span>
+                    ))}
+                  </div>
+                )}
+              </div>
             ))}
           </div>
         </div>
       )}
 
-      {tab === "memory" ? (
+      {tab === "memory" && (
         <div className="flex flex-1 flex-col gap-3 p-5">
           <div className="flex items-center justify-between">
-            <span className="text-sm text-zinc-300">长期 Markdown 科研记忆，会自动注入右侧 Agent 上下文。</span>
+            <span className="text-sm text-zinc-300">自动由分领域记忆同步生成的 Markdown 视图，也可手动编辑。</span>
             <button
               onClick={async () => {
                 setSaving(true);
@@ -164,9 +284,26 @@ export function MindView({
             className="mono flex-1 rounded-xl border border-zinc-700 bg-zinc-950 p-4 text-sm leading-relaxed text-zinc-100 focus:border-amber-500 focus:outline-none"
           />
         </div>
-      ) : (
+      )}
+
+      {tab === "notes" && (
         <div className="flex flex-1 overflow-hidden">
           <div className="w-68 shrink-0 space-y-1.5 overflow-y-auto border-r border-zinc-800 p-3">
+            <button
+              onClick={async () => {
+                const created = await api.createAsset({
+                  kind: "note",
+                  title: "新的科研想法",
+                  tags: ["idea"],
+                  body: "## 想法与假设\n\n可用 `@` 关联数据集、论文或代码。\n",
+                });
+                onRefreshAssets();
+                onUpdateViewport({ noteId: created.id });
+              }}
+              className="mb-2 flex w-full items-center justify-center gap-1 rounded-lg bg-zinc-800 py-2 text-xs font-medium text-zinc-100 hover:bg-zinc-700"
+            >
+              <Plus className="h-3.5 w-3.5" /> 新建灵感卡片
+            </button>
             {notes.map((n) => (
               <button
                 key={n.id}
@@ -189,7 +326,7 @@ export function MindView({
                 <input
                   value={title}
                   onChange={(e) => setTitle(e.target.value)}
-                  className="flex-1 rounded-lg border border-zinc-700 bg-zinc-900 px-3.5 py-2 text-base font-semibold text-white focus:border-amber-500 focus:outline-none"
+                  className="flex-1 rounded-lg border border-zinc-700 bg-zinc-900 px-3.5 py-2 text-base font-semibold text-white"
                 />
                 <button
                   onClick={async () => {
@@ -199,58 +336,43 @@ export function MindView({
                     setSaving(false);
                   }}
                   disabled={saving}
-                  className="inline-flex items-center gap-1.5 rounded-lg bg-zinc-800 px-4 py-2 text-sm font-medium text-zinc-100 hover:bg-zinc-700"
+                  className="inline-flex items-center gap-1.5 rounded-lg bg-zinc-800 px-4 py-2 text-sm text-zinc-100 hover:bg-zinc-700"
                 >
                   <Save className="h-4 w-4" /> {saving ? "保存中..." : "保存"}
                 </button>
               </div>
-
               <div className="flex flex-wrap items-center gap-2 text-xs">
-                <span className="inline-flex items-center gap-1 text-zinc-400">
-                  <Link2 className="h-3.5 w-3.5" /> 插入资产引用：
-                </span>
-                {assets
-                  .filter((a) => a.kind !== "note" && a.kind !== "project")
-                  .slice(0, 6)
-                  .map((a) => (
-                    <button
-                      key={a.id}
-                      onClick={() => setBody((b) => `${b}\n@${a.id} `)}
-                      className="mono rounded-md border border-zinc-700 bg-zinc-900 px-2.5 py-1 text-xs text-zinc-200 hover:border-amber-500/60"
-                    >
-                      +{a.title.slice(0, 20)}
-                    </button>
-                  ))}
+                <span className="inline-flex items-center gap-1 text-zinc-400"><Link2 className="h-3.5 w-3.5" /> 引用资产：</span>
+                {assets.filter((a) => a.kind !== "note" && a.kind !== "project").slice(0, 6).map((a) => (
+                  <button
+                    key={a.id}
+                    onClick={() => setBody((b) => `${b}\n@${a.id} `)}
+                    className="mono rounded-md border border-zinc-700 bg-zinc-900 px-2.5 py-1 text-xs text-zinc-200 hover:border-amber-500/60"
+                  >
+                    +{a.title.slice(0, 18)}
+                  </button>
+                ))}
               </div>
-
               {linkedIds.length > 0 && (
                 <div className="flex flex-wrap gap-2">
                   {linkedIds.map((id) => {
                     const target = assetMap[id];
-                    if (!target) return null;
-                    return (
-                      <button
-                        key={id}
-                        onClick={() => jumpToAsset(target)}
-                        className="rounded-full bg-sky-500/20 px-3 py-1 text-xs text-sky-200 hover:bg-sky-500/30"
-                      >
+                    return target ? (
+                      <button key={id} onClick={() => jumpToAsset(target)} className="rounded-full bg-sky-500/20 px-3 py-1 text-xs text-sky-200">
                         ↗ [{target.kind}] {target.title}
                       </button>
-                    );
+                    ) : null;
                   })}
                 </div>
               )}
-
               <textarea
                 value={body}
                 onChange={(e) => setBody(e.target.value)}
-                className="mono min-h-[340px] flex-1 rounded-xl border border-zinc-700 bg-zinc-950 p-4 text-sm leading-relaxed text-zinc-100 focus:border-amber-500 focus:outline-none"
+                className="mono min-h-[300px] flex-1 rounded-xl border border-zinc-700 bg-zinc-950 p-4 text-sm leading-relaxed text-zinc-100"
               />
             </div>
           ) : (
-            <div className="flex flex-1 items-center justify-center text-base text-zinc-400">
-              点击右上角「新建灵感」开始记录研究想法。
-            </div>
+            <div className="flex flex-1 items-center justify-center text-sm text-zinc-400">暂无灵感卡片</div>
           )}
         </div>
       )}
