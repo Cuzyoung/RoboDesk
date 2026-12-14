@@ -79,8 +79,9 @@ export default function App() {
     const aRes = await api.listAssets();
     setAssets(aRes.items);
     const projs = aRes.items.filter((a) => a.kind === "project");
-    const targetProj = projOverride ?? activeProjectId ?? projs[0]?.id;
-    if (targetProj && targetProj !== activeProjectId) {
+    const validCur = projs.some((p) => p.id === activeProjectId) ? activeProjectId : undefined;
+    const targetProj = projOverride ?? validCur ?? projs[0]?.id;
+    if (targetProj !== activeProjectId) {
       setActiveProjectId(targetProj);
       setViewport((v) => ({ ...v, projectId: targetProj }));
     }
