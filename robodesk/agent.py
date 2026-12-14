@@ -315,7 +315,7 @@ class RoboticsAgent:
                 "-s", cfg.model.codex_sandbox or "read-only",
                 "-C", str(Path.home()),
             ]
-            if cfg.model.model:
+            if cfg.model.model and cfg.model.model not in ("gpt-4o-mini", "gpt-4o"):
                 cmd.extend(["-m", cfg.model.model])
             cmd.append("-")
             prompt_payload = preamble
@@ -323,7 +323,7 @@ class RoboticsAgent:
             vp_str = json.dumps(viewport or {}, ensure_ascii=False)
             prompt_payload = f"[RoboDesk Viewport: {vp_str}]\n\n{user_message}"
             cmd = [codex_bin, "exec", "resume", "--json", "--skip-git-repo-check"]
-            if cfg.model.model:
+            if cfg.model.model and cfg.model.model not in ("gpt-4o-mini", "gpt-4o"):
                 cmd.extend(["-m", cfg.model.model])
             cmd.extend([thread_id, "-"])
 

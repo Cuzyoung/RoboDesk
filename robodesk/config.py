@@ -107,8 +107,14 @@ def load_config(paths: WorkspacePaths) -> AppConfig:
     raw = yaml.safe_load(paths.config_path.read_text(encoding="utf-8")) or {}
     raw.setdefault("workspace_root", str(paths.root))
     cfg = AppConfig.model_validate(raw)
+    changed = False
     if cfg.model.provider == "local_heuristic" and not cfg.model.api_key and has_codex_cli():
         cfg.model.provider = "codex_cli"
+        changed = True
+    if cfg.model.provider == "codex_cli" and cfg.model.model in ("gpt-4o-mini", "gpt-4o"):
+        cfg.model.model = ""
+        changed = True
+    if changed:
         save_config(paths, cfg)
     return cfg
 
