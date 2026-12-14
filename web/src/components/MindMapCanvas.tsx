@@ -41,27 +41,27 @@ export function MindMapCanvas({ markdown, title, onGenerateFromChat }: Props) {
   return (
     <div className="flex h-full flex-col overflow-hidden rounded-xl border border-zinc-800 bg-zinc-950">
       <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-800 px-4 py-2.5">
-        <span className="text-sm font-medium text-zinc-200">{title || "交互式思维导图"}（滚轮缩放 · 拖拽平移 · 点击节点折叠）</span>
+        <span className="text-sm font-medium text-zinc-200">{title || "Interactive Mind Map"} <span className="text-xs text-zinc-400">(scroll to zoom · drag to pan · click to collapse)</span></span>
         <div className="flex items-center gap-2">
           {onGenerateFromChat && (
             <button
               onClick={onGenerateFromChat}
               className="inline-flex items-center gap-1.5 rounded-lg bg-sky-500/20 px-3 py-1.5 text-xs font-medium text-sky-300 hover:bg-sky-500/30"
             >
-              <Sparkles className="h-3.5 w-3.5" /> 总结当前对话成导图
+              <Sparkles className="h-3.5 w-3.5" /> Summarize Chat
             </button>
           )}
           <button
             onClick={() => mmRef.current?.fit()}
             className="inline-flex items-center gap-1 rounded-lg border border-zinc-700 px-2.5 py-1.5 text-xs text-zinc-200 hover:bg-zinc-800"
           >
-            <Maximize2 className="h-3.5 w-3.5" /> 适配居中
+            <Maximize2 className="h-3.5 w-3.5" /> Fit View
           </button>
           <button
             onClick={exportSvg}
             className="inline-flex items-center gap-1 rounded-lg border border-zinc-700 px-2.5 py-1.5 text-xs text-zinc-200 hover:bg-zinc-800"
           >
-            <Download className="h-3.5 w-3.5" /> 导出 SVG
+            <Download className="h-3.5 w-3.5" /> Export SVG
           </button>
         </div>
       </div>

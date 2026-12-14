@@ -69,7 +69,7 @@ def extract_pdf_pages(pdf_path: Path, cache_file: Path) -> list[dict[str, Any]]:
 def heuristic_extract_paper_card(pages: list[dict[str, Any]], title: str = "") -> dict[str, Any]:
     """Fast local heuristic filler for the 12-dimension robotics paper card."""
     full_text = "\n".join(p["text"] for p in pages)
-    sentences = re.split(r"(?<=[.!?。！？])\s+", full_text)
+    sentences = re.split(r"(?<=[.!?])\s+", full_text)
     card = default_paper_card()
 
     keywords = {

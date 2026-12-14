@@ -165,7 +165,7 @@ export function SignalCanvas({
           ))}
         </div>
         <span className="mono text-xs text-zinc-400">
-          {hoverT !== null ? `t = ${hoverT.toFixed(3)}s` : "拖动框选局部放大 · 60fps LTTB Canvas"}
+          {hoverT !== null ? `t = ${hoverT.toFixed(3)}s` : "Drag to zoom · 60fps LTTB Canvas"}
         </span>
       </div>
       <canvas

@@ -44,7 +44,7 @@ export function CodeView({ repos, viewport, onUpdateViewport, onRefreshAssets }:
   if (!activeRepoId) {
     return (
       <div className="flex h-full items-center justify-center text-base text-zinc-400">
-        还没有关联本地代码目录。点击左侧「代码目录 → + 挂载」选择，或在对话中直接让 Codex 分析你的代码路径（整理助手会自动挂载）。
+        No local code repo mounted yet. Click “Code Repos → + Add”, or ask Codex about a local repo path to auto-mount it.
       </div>
     );
   }
@@ -92,21 +92,21 @@ export function CodeView({ repos, viewport, onUpdateViewport, onRefreshAssets }:
             disabled={mapping}
             className="inline-flex items-center gap-1.5 rounded-lg bg-emerald-500/20 px-3 py-1.5 text-sm font-medium text-emerald-300 hover:bg-emerald-500/30"
           >
-            <Map className="h-4 w-4" /> {mapping ? "梳理中..." : "梳理具身数据流"}
+            <Map className="h-4 w-4" /> {mapping ? "Mapping..." : "Map Robotics Flow"}
           </button>
           {viewport.filePath && (
             <button
               onClick={() => api.openInEditor(activeRepoId, viewport.filePath!, viewport.line || 1)}
               className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-700 px-3 py-1.5 text-sm text-zinc-200 hover:bg-zinc-800"
             >
-              <ExternalLink className="h-4 w-4" /> 在 IDE 打开
+              <ExternalLink className="h-4 w-4" /> Open in IDE
             </button>
           )}
         </div>
       </div>
 
       <div className="flex flex-1 overflow-hidden">
-        {loadErr && <div className="p-4 text-sm text-rose-300">目录加载失败：{loadErr}</div>}
+        {loadErr && <div className="p-4 text-sm text-rose-300">Failed to load repo: {loadErr}</div>}
         <div className="flex w-72 shrink-0 flex-col border-r border-zinc-800">
           <form
             onSubmit={async (e) => {
@@ -122,7 +122,7 @@ export function CodeView({ repos, viewport, onUpdateViewport, onRefreshAssets }:
               <input
                 value={searchQ}
                 onChange={(e) => setSearchQ(e.target.value)}
-                placeholder="搜仓库代码 (回车)..."
+                placeholder="Search repo (Enter)..."
                 className="w-full rounded-lg border border-zinc-700 bg-zinc-900 py-2 pl-9 pr-3 text-sm text-zinc-100 focus:border-emerald-500 focus:outline-none"
               />
             </div>
@@ -131,9 +131,9 @@ export function CodeView({ repos, viewport, onUpdateViewport, onRefreshAssets }:
             {matches.length > 0 && (
               <div className="mb-3 space-y-1 border-b border-zinc-800 pb-2.5">
                 <div className="flex items-center justify-between px-1 text-xs font-semibold text-emerald-400">
-                  <span>搜索结果 ({matches.length})</span>
+                  <span>Matches ({matches.length})</span>
                   <button onClick={() => setMatches([])} className="text-zinc-400 hover:text-white">
-                    清除
+                    Clear
                   </button>
                 </div>
                 {matches.map((m, i) => (
@@ -194,7 +194,7 @@ export function CodeView({ repos, viewport, onUpdateViewport, onRefreshAssets }:
 
           {fileData?.outline?.symbols?.length > 0 && (
             <div className="hidden w-56 shrink-0 overflow-y-auto border-l border-zinc-800 p-3.5 xl:block">
-              <div className="mb-2 text-xs font-semibold text-zinc-400">符号大纲</div>
+              <div className="mb-2 text-xs font-semibold text-zinc-400">Symbols</div>
               <div className="space-y-1.5">
                 {fileData.outline.symbols.map((sym: any) => (
                   <button

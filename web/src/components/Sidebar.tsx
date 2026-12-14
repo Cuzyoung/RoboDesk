@@ -41,7 +41,7 @@ interface Props {
 }
 
 const isDemoAsset = (a: Asset) =>
-  (a.tags || []).includes("demo") || (a.uri || "").includes("/demo_data/") || a.title.includes("(Demo") || a.title.startsWith("Bimanual Peg-in-Hole") || a.title === "假设：训练前过滤夹爪闭合速度尖峰";
+  (a.tags || []).includes("demo") || (a.uri || "").includes("/demo_data/") || a.title.includes("(Demo") || a.title.startsWith("Bimanual Peg-in-Hole") || a.title.startsWith("Hypothesis: Filter Gripper");
 
 export function Sidebar({
   width,
@@ -76,12 +76,12 @@ export function Sidebar({
       {/* 1. Project Folder Switcher (Workspace-first like Cursor / Antigravity) */}
       <div className="border-b border-zinc-800 p-3">
         <div className="mb-1.5 flex items-center justify-between px-1">
-          <span className="text-xs font-semibold text-zinc-400">当前科研项目文件夹</span>
+          <span className="text-xs font-semibold text-zinc-400">Active Project</span>
           <button
             onClick={() => onOpenCreate("project")}
             className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-xs text-sky-400 hover:bg-zinc-800"
           >
-            <FolderPlus className="h-3.5 w-3.5" /> 新建项目
+            <FolderPlus className="h-3.5 w-3.5" /> New
           </button>
         </div>
         <div className="flex items-center gap-1.5">
@@ -90,17 +90,17 @@ export function Sidebar({
             onChange={(e) => onSelectProject(e.target.value)}
             className="min-w-0 flex-1 rounded-lg border border-zinc-700 bg-zinc-900 px-2.5 py-2 text-sm font-semibold text-white focus:border-sky-500 focus:outline-none"
           >
-            {projects.length === 0 && <option value="">（暂无项目，点右上角新建）</option>}
+            {projects.length === 0 && <option value="">(No projects yet)</option>}
             {projects.map((p) => (
               <option key={p.id} value={p.id}>
-                📁 {isDemoAsset(p) && !p.title.includes("示例") ? `[示例] ${p.title}` : p.title}
+                📁 {isDemoAsset(p) && !p.title.includes("Demo") ? `[Demo] ${p.title}` : p.title}
               </option>
             ))}
           </select>
           {activeProj && (
             <button
               onClick={() => onDeleteAsset(activeProj)}
-              title="删除当前项目（不删本地文件夹）"
+              title="Remove project from desk (local folder stays intact)"
               className="rounded-lg border border-zinc-800 p-2 text-zinc-400 hover:border-rose-500/40 hover:text-rose-400"
             >
               <Trash2 className="h-4 w-4" />
@@ -120,14 +120,14 @@ export function Sidebar({
           onClick={onNewSession}
           className="flex w-full items-center justify-center gap-2 rounded-xl bg-sky-500 px-3 py-2 text-sm font-semibold text-zinc-950 hover:bg-sky-400"
         >
-          <MessageSquarePlus className="h-4 w-4" /> 在本项目新建对话
+          <MessageSquarePlus className="h-4 w-4" /> New Chat
         </button>
       </div>
 
       <div className="flex-1 space-y-4 overflow-y-auto px-3 pb-4">
         <div>
           <div className="mb-1 flex items-center gap-1.5 px-1 text-xs font-semibold text-zinc-400">
-            <MessagesSquare className="h-3.5 w-3.5" /> 本项目对话 ({sessions.length})
+            <MessagesSquare className="h-3.5 w-3.5" /> Chats ({sessions.length})
           </div>
           <div className="space-y-0.5">
             {sessions.slice(0, 12).map((s) => (
@@ -142,7 +142,7 @@ export function Sidebar({
                 </button>
                 <button
                   onClick={() => onDeleteSession(s.id)}
-                  title="删除对话（仅清除聊天记录，不删本地文件与已沉淀记忆）"
+                  title="Delete chat history (keeps local files and long-term memory)"
                   className="ml-1 rounded p-1 text-zinc-500 opacity-50 transition hover:text-rose-400 group-hover:opacity-100"
                 >
                   <Trash2 className="h-3.5 w-3.5" />
@@ -156,21 +156,21 @@ export function Sidebar({
         <div className="border-t border-zinc-800/80 pt-3">
           <div className="mb-2.5 flex items-center justify-between px-1">
             <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-zinc-400">
-              <Folder className="h-3.5 w-3.5 text-sky-400" /> 本项目关联目录与资料
+              <Folder className="h-3.5 w-3.5 text-sky-400" /> Project Desk
             </span>
             {hasDemo && (
               <button onClick={onClearDemo} className="rounded bg-amber-500/15 px-1.5 py-0.5 text-[11px] font-medium text-amber-300 hover:bg-amber-500/25">
-                清空示例
+                Clear Demo
               </button>
             )}
           </div>
           <div className="space-y-3">
-            <FolderGroup title="轨迹目录" icon={Database} items={byKind("dataset")} activeId={viewport.view === "data" ? viewport.datasetId : undefined} unmountOnly onHeaderClick={() => onNavigate({ view: "data" })} onAdd={() => onOpenCreate("dataset")} onSelect={(a) => onNavigate({ view: "data", datasetId: a.id, episodeId: undefined })} onDelete={onDeleteAsset} />
-            <FolderGroup title="代码目录" icon={Code2} items={byKind("repo")} activeId={viewport.view === "code" ? viewport.repoId : undefined} unmountOnly onHeaderClick={() => onNavigate({ view: "code" })} onAdd={() => onOpenCreate("repo")} onSelect={(a) => onNavigate({ view: "code", repoId: a.id, filePath: undefined, line: undefined })} onDelete={onDeleteAsset} />
-            <FolderGroup title="论文" icon={FileText} items={byKind("paper")} activeId={viewport.view === "papers" ? viewport.paperId : undefined} unmountOnly onHeaderClick={() => onNavigate({ view: "papers" })} onAdd={() => onOpenCreate("paper")} onSelect={(a) => onNavigate({ view: "papers", paperId: a.id })} onDelete={onDeleteAsset} />
-            <FolderGroup title="笔记 / 导图" icon={Brain} items={byKind("note")} activeId={viewport.view === "mind" || viewport.view === "mindmap" ? viewport.noteId : undefined} onHeaderClick={() => onNavigate({ view: "mindmap" })} onAdd={() => onOpenCreate("note")} onSelect={(a) => onNavigate({ view: "mindmap", noteId: a.id })} onDelete={onDeleteAsset} />
+            <FolderGroup title="Datasets" icon={Database} items={byKind("dataset")} activeId={viewport.view === "data" ? viewport.datasetId : undefined} unmountOnly onHeaderClick={() => onNavigate({ view: "data" })} onAdd={() => onOpenCreate("dataset")} onSelect={(a) => onNavigate({ view: "data", datasetId: a.id, episodeId: undefined })} onDelete={onDeleteAsset} />
+            <FolderGroup title="Code Repos" icon={Code2} items={byKind("repo")} activeId={viewport.view === "code" ? viewport.repoId : undefined} unmountOnly onHeaderClick={() => onNavigate({ view: "code" })} onAdd={() => onOpenCreate("repo")} onSelect={(a) => onNavigate({ view: "code", repoId: a.id, filePath: undefined, line: undefined })} onDelete={onDeleteAsset} />
+            <FolderGroup title="Papers" icon={FileText} items={byKind("paper")} activeId={viewport.view === "papers" ? viewport.paperId : undefined} unmountOnly onHeaderClick={() => onNavigate({ view: "papers" })} onAdd={() => onOpenCreate("paper")} onSelect={(a) => onNavigate({ view: "papers", paperId: a.id })} onDelete={onDeleteAsset} />
+            <FolderGroup title="Notes & Maps" icon={Brain} items={byKind("note")} activeId={viewport.view === "mind" || viewport.view === "mindmap" ? viewport.noteId : undefined} onHeaderClick={() => onNavigate({ view: "mindmap" })} onAdd={() => onOpenCreate("note")} onSelect={(a) => onNavigate({ view: "mindmap", noteId: a.id })} onDelete={onDeleteAsset} />
             {byKind("artifact").length > 0 && (
-              <FolderGroup title="分析产物" icon={Sparkles} items={byKind("artifact")} onSelect={onOpenArtifact} onDelete={onDeleteAsset} />
+              <FolderGroup title="Artifacts" icon={Sparkles} items={byKind("artifact")} onSelect={onOpenArtifact} onDelete={onDeleteAsset} />
             )}
           </div>
         </div>
@@ -183,7 +183,7 @@ export function Sidebar({
             terminalOpen ? "border-sky-500/50 bg-sky-500/15 text-sky-200" : "border-zinc-800 bg-zinc-900 text-zinc-200 hover:border-zinc-700"
           }`}
         >
-          <span className="inline-flex items-center gap-2"><TerminalSquare className="h-4 w-4 text-sky-400" /> 本机终端</span>
+          <span className="inline-flex items-center gap-2"><TerminalSquare className="h-4 w-4 text-sky-400" /> Terminal</span>
           <kbd className="mono text-[10px] text-zinc-400">Ctrl+`</kbd>
         </button>
         <button
@@ -215,7 +215,7 @@ function FolderGroup({
         </button>
         {onAdd && (
           <button onClick={onAdd} className="inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 text-xs text-sky-400 hover:bg-zinc-800">
-            <Plus className="h-3.5 w-3.5" /> 挂载
+            <Plus className="h-3.5 w-3.5" /> Add
           </button>
         )}
       </div>
@@ -223,12 +223,12 @@ function FolderGroup({
         {items.slice(0, 8).map((a) => (
           <div key={a.id} className={`group flex items-center justify-between rounded-lg px-2 py-1 ${activeId === a.id ? "bg-zinc-800 text-white" : "text-zinc-300 hover:bg-zinc-900"}`}>
             <button onClick={() => onSelect(a)} title={a.uri?.replace("local://", "") || a.title} className="flex min-w-0 flex-1 items-center gap-1.5 text-left text-sm">
-              {isDemoAsset(a) && <span className="shrink-0 rounded bg-amber-500/20 px-1 py-0.5 text-[10px] font-medium text-amber-300">示例</span>}
+              {isDemoAsset(a) && <span className="shrink-0 rounded bg-amber-500/20 px-1 py-0.5 text-[10px] font-medium text-amber-300">Demo</span>}
               <span className="truncate">{a.title}</span>
             </button>
             <button
               onClick={() => onDelete(a)}
-              title={unmountOnly ? "仅移出桌面显示（绝不删电脑原文件）" : "删除框架生成的产物文件（位于 .robodesk/projects/）"}
+              title={unmountOnly ? "Remove from desk (local files will not be deleted)" : "Delete generated file under .robodesk/projects/"}
               className="ml-1 rounded p-1 text-zinc-500 opacity-45 hover:text-rose-400 group-hover:opacity-100"
             >
               {unmountOnly ? <X className="h-3.5 w-3.5" /> : <Trash2 className="h-3.5 w-3.5" />}

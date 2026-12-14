@@ -85,7 +85,7 @@ def test_full_workbench_api(tmp_path: Path) -> None:
         "/api/chat/stream",
         json={
             "session_id": sess,
-            "message": "体检并分析当前数据集的速度异常",
+            "message": "Audit and analyze velocity spikes in the active dataset",
             "viewport": {"view": "data", "datasetId": ds_id, "episodeId": "ep_002"},
         },
     )
@@ -108,7 +108,7 @@ def test_full_workbench_api(tmp_path: Path) -> None:
 
     hit_stream = client.post(
         "/api/chat/stream",
-        json={"session_id": sess, "message": "ManiMux usb drop 怎么处理", "viewport": {"view": "data"}},
+        json={"session_id": sess, "message": "How should I handle ManiMux usb drop?", "viewport": {"view": "data"}},
     )
     assert hit_stream.status_code == 200
     assert "memory_hits" in hit_stream.text
@@ -120,12 +120,12 @@ def test_full_workbench_api(tmp_path: Path) -> None:
     # Rate assistant message low with a correction note -> sleep consolidation turns it into a profile constraint
     msgs = client.get(f"/api/chat/sessions/{sess}/messages").json()["items"]
     asst_id = next(m["id"] for m in reversed(msgs) if m["role"] == "assistant")
-    rated = client.post(f"/api/chat/messages/{asst_id}/rate", json={"rating": 1, "note": "回答必须先检查夹爪坐标系"}).json()
+    rated = client.post(f"/api/chat/messages/{asst_id}/rate", json={"rating": 1, "note": "Always check gripper coordinate frame first"}).json()
     assert rated["rating"] == 1
 
     sleep = client.post("/api/memory/sleep-now").json()
     assert sleep["status"] == "completed"
-    assert any("夹爪坐标系" in e["content"] for e in client.get("/api/memory/pack").json()["entries"])
+    assert any("gripper coordinate frame" in e["content"] for e in client.get("/api/memory/pack").json()["entries"])
 
     exported = client.get("/api/memory/export")
     assert exported.status_code == 200 and len(exported.content) > 100
@@ -167,7 +167,7 @@ def test_full_workbench_api(tmp_path: Path) -> None:
     # Code-enforced guard on Python sandbox runner & domestic no-proxy routing
     from robodesk.config import load_prompt, use_proxy_for_url
     from robodesk.extensions import LocalSubprocessRunner
-    assert "宁缺毋滥" in load_prompt("desk_curator")
+    assert "Less Is More" in load_prompt("desk_curator")
     assert use_proxy_for_url("https://api.deepseek.com/v1/chat/completions") is False
     assert use_proxy_for_url("http://127.0.0.1:11434/v1") is False
     assert use_proxy_for_url("https://api.openai.com/v1/chat/completions") is True
@@ -186,19 +186,19 @@ def test_full_workbench_api(tmp_path: Path) -> None:
     c_db = Database(c_paths.db_path)
     c_mem = MemoryService(c_paths, c_db)
     proj = c_db.create_asset("project", "Curator Test Proj")
-    noop = asyncio.run(c_mem.curate_after_turn(AppConfig(), proj["id"], "你好", "你好", parsed_override={"reason": "闲聊跳过", "auto_mount": [], "update_mindmap": False, "mindmap_markdown": ""}))
+    noop = asyncio.run(c_mem.curate_after_turn(AppConfig(), proj["id"], "hi", "hello", parsed_override={"reason": "chatter skipped", "auto_mount": [], "update_mindmap": False, "mindmap_markdown": ""}))
     assert noop["updated"] is False
     assert len(c_db.list_assets(kind="note", project_id=proj["id"])) == 0
-    bloated = "# 研究脑图\n## 分支\n" + "\n".join(f"- 要点 {i}" for i in range(40))
+    bloated = "# Research Map\n## Pillar\n" + "\n".join(f"- Point {i}" for i in range(40))
     upd = asyncio.run(c_mem.curate_after_turn(
-        AppConfig(), proj["id"], "看 ext_manimux", "ok",
+        AppConfig(), proj["id"], "check ext_manimux", "ok",
         parsed_override={
-            "reason": "发现新仓库与关键假设",
+            "reason": "found repo and hypothesis",
             "auto_mount": [
                 {"kind": "repo", "title": "ext_manimux", "path": str(ext_repo), "summary": "teleop"},
                 {"kind": "repo", "title": "bad_fw", "path": str(fw_root), "summary": "blocked"},
             ],
-            "update_mindmap": True, "mindmap_title": "VLA 脑图", "mindmap_markdown": bloated,
+            "update_mindmap": True, "mindmap_title": "VLA Map", "mindmap_markdown": bloated,
         },
     ))
     assert upd["updated"] is True and upd["mounted"] == ["repo:ext_manimux"]
@@ -248,3 +248,19 @@ def test_core_loc_never_exceeds_7000() -> None:
     ]
     total_lines = sum(len(p.read_text(encoding="utf-8").splitlines()) for p in files)
     assert total_lines <= 7000, f"Core LOC budget exceeded: {total_lines} > 7000"
+
+
+def test_repo_has_no_cjk_strings_or_comments() -> None:
+    import re
+    root = Path(__file__).resolve().parent.parent
+    pat = re.compile(r"[\u4e00-\u9fff\u3000-\u303f\uff00-\uffef]")
+    skip = {".git", ".robodesk", ".venv", "node_modules", "dist", "__pycache__", ".pytest_cache", "workspace", "robodesk.egg-info"}
+    offenders: list[str] = []
+    for p in sorted(root.rglob("*")):
+        if not p.is_file() or any(part in skip for part in p.parts):
+            continue
+        if p.suffix in {".png", ".jpg", ".jpeg", ".ico", ".lock", ".db", ".zip", ".svg"}:
+            continue
+        if pat.search(p.read_text(encoding="utf-8", errors="ignore")):
+            offenders.append(str(p.relative_to(root)))
+    assert not offenders, f"Found CJK text/comments in repo: {offenders}"

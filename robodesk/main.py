@@ -171,7 +171,7 @@ def create_app(workspace_root: Path | str | None = None, seed_demo: bool = True,
                 proj = db.create_asset(
                     "project", req.title, uri=uri, summary=req.summary, tags=req.tags or ["project"], meta=req.meta
                 )
-                db.create_session(f"{req.title} · 对话", project_id=proj["id"])
+                db.create_session(f"{req.title} · Chat", project_id=proj["id"])
                 return proj
             if req.kind == "dataset" and req.path:
                 return workspace.register_dataset(req.path, title=req.title, project_id=req.project_id)
@@ -406,12 +406,12 @@ def create_app(workspace_root: Path | str | None = None, seed_demo: bool = True,
     def list_sessions(project_id: str | None = None) -> dict[str, Any]:
         items = db.list_sessions(project_id=project_id)
         if not items:
-            items = [db.create_session("新科研对话", project_id=project_id)]
+            items = [db.create_session("New Research Chat", project_id=project_id)]
         return {"items": items}
 
     @app.post("/api/chat/sessions")
     def create_session(payload: dict[str, Any]) -> dict[str, Any]:
-        return db.create_session(payload.get("title") or "新科研对话", payload.get("project_id"))
+        return db.create_session(payload.get("title") or "New Research Chat", payload.get("project_id"))
 
     @app.delete("/api/chat/sessions/{session_id}")
     def delete_session(session_id: str) -> dict[str, Any]:

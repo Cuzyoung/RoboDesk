@@ -47,11 +47,11 @@ export function MindView({ assets, notes, viewport, onUpdateViewport, onRefreshA
     setBanner("");
     try {
       const r = await api.sleepConsolidateNow();
-      setBanner(r.summary || (r.status === "nothing_new" ? "暂无新的未整理对话。" : `完成整理 (${r.saved || 0} 条)`));
+      setBanner(r.summary || (r.status === "nothing_new" ? "No new unconsolidated chats." : `Consolidated ${r.saved || 0} prior(s).`));
       await loadPack();
       api.getMemory().then((m) => setMemoryText(m.content));
     } catch (e: any) {
-      setBanner(`总结失败：${e.message}`);
+      setBanner(`Consolidation failed: ${e.message}`);
     } finally {
       setSleeping(false);
     }
@@ -62,10 +62,10 @@ export function MindView({ assets, notes, viewport, onUpdateViewport, onRefreshA
     if (!file) return;
     try {
       const r = await api.importMemoryPack(file);
-      setBanner(`已导入 ${r.imported} 条先验记忆（当前共 ${r.total_entries} 条）。`);
+      setBanner(`Imported ${r.imported} prior(s) (${r.total_entries} total).`);
       loadPack();
     } catch (err: any) {
-      setBanner(`导入失败：${err.message}`);
+      setBanner(`Import failed: ${err.message}`);
     }
     e.target.value = "";
   };
@@ -90,13 +90,13 @@ export function MindView({ assets, notes, viewport, onUpdateViewport, onRefreshA
             onClick={() => setTab("priors")}
             className={`inline-flex items-center gap-1.5 rounded-md px-3 py-1 ${tab === "priors" ? "bg-zinc-800 text-white" : "text-zinc-400"}`}
           >
-            <Brain className="h-4 w-4 text-amber-400" /> 领域先验 & 踩坑库 ({entries.length})
+            <Brain className="h-4 w-4 text-amber-400" /> Priors & Pitfalls ({entries.length})
           </button>
           <button
             onClick={() => setTab("notes")}
             className={`rounded-md px-3 py-1 ${tab === "notes" ? "bg-zinc-800 text-white" : "text-zinc-400"}`}
           >
-            灵感卡片 ({notes.length})
+            Notes ({notes.length})
           </button>
           <button
             onClick={() => setTab("memory")}
@@ -113,16 +113,16 @@ export function MindView({ assets, notes, viewport, onUpdateViewport, onRefreshA
             className="inline-flex items-center gap-1.5 rounded-lg bg-amber-500/20 px-3 py-1.5 text-xs font-medium text-amber-200 hover:bg-amber-500/30 disabled:opacity-50"
           >
             <Moon className="h-3.5 w-3.5" />
-            {sleeping ? "总结中..." : `立即总结 (${pack?.unconsolidated_count ?? 0} 条未整理)`}
+            {sleeping ? "Consolidating..." : `Consolidate Now (${pack?.unconsolidated_count ?? 0} pending)`}
           </button>
           <a
             href="/api/memory/export"
             className="inline-flex items-center gap-1 rounded-lg border border-zinc-700 bg-zinc-900 px-2.5 py-1.5 text-xs text-zinc-200 hover:bg-zinc-800"
           >
-            <Download className="h-3.5 w-3.5" /> 导出迁移包
+            <Download className="h-3.5 w-3.5" /> Export Pack
           </a>
           <label className="inline-flex cursor-pointer items-center gap-1 rounded-lg border border-zinc-700 bg-zinc-900 px-2.5 py-1.5 text-xs text-zinc-200 hover:bg-zinc-800">
-            <Upload className="h-3.5 w-3.5" /> 导入迁移包
+            <Upload className="h-3.5 w-3.5" /> Import Pack
             <input type="file" accept=".zip" onChange={handleImport} className="hidden" />
           </label>
         </div>
@@ -142,7 +142,7 @@ export function MindView({ assets, notes, viewport, onUpdateViewport, onRefreshA
                 onClick={() => setDomainFilter("all")}
                 className={`rounded-lg px-3 py-1 text-xs ${domainFilter === "all" ? "bg-amber-500/20 text-amber-200" : "bg-zinc-900 text-zinc-300"}`}
               >
-                全部 ({entries.length})
+                All ({entries.length})
               </button>
               {(pack?.domains || []).map((d: any) => (
                 <button
@@ -158,13 +158,13 @@ export function MindView({ assets, notes, viewport, onUpdateViewport, onRefreshA
               onClick={() => setAdding((v) => !v)}
               className="inline-flex items-center gap-1 rounded-lg bg-zinc-800 px-3 py-1.5 text-xs text-zinc-100 hover:bg-zinc-700"
             >
-              <Plus className="h-3.5 w-3.5" /> 手动添加先验/踩坑
+              <Plus className="h-3.5 w-3.5" /> Add Prior / Pitfall
             </button>
           </div>
 
           {pack?.manifest?.last_summary && (
             <div className="rounded-xl border border-zinc-800 bg-zinc-900/60 px-4 py-2.5 text-xs text-zinc-300">
-              最近一次闲时整理（{pack.manifest.last_consolidated_at?.slice(0, 16)}）：{pack.manifest.last_summary}
+              Last idle consolidation ({pack.manifest.last_consolidated_at?.slice(0, 16)}): {pack.manifest.last_summary}
             </div>
           )}
 
@@ -183,37 +183,37 @@ export function MindView({ assets, notes, viewport, onUpdateViewport, onRefreshA
                 <input
                   value={draft.title}
                   onChange={(e) => setDraft({ ...draft, title: e.target.value })}
-                  placeholder="标题（如：ManiMux 夹爪数值范围约定）"
+                  placeholder="Title (e.g., ManiMux gripper range convention)"
                   className="rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2 text-sm text-zinc-100"
                 />
               </div>
               <input
                 value={draft.triggers}
                 onChange={(e) => setDraft({ ...draft, triggers: e.target.value })}
-                placeholder="触发关键词（逗号分隔，如：ManiMux, gripper, 夹爪）"
+                placeholder="Trigger keywords (comma-separated, e.g., ManiMux, gripper, eef)"
                 className="w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2 text-sm text-zinc-100"
               />
               <textarea
                 rows={2}
                 value={draft.content}
                 onChange={(e) => setDraft({ ...draft, content: e.target.value })}
-                placeholder="具体先验知识 / 遇到的问题现象"
+                placeholder="Prior knowledge, hardware quirk, or failure symptom..."
                 className="w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2 text-sm text-zinc-100"
               />
               <input
                 value={draft.fix}
                 onChange={(e) => setDraft({ ...draft, fix: e.target.value })}
-                placeholder="已验证解法（可选，踩坑条目推荐填写）"
+                placeholder="Verified fix or workaround (optional)"
                 className="w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2 text-sm text-zinc-100"
               />
               <div className="flex justify-end gap-2">
-                <button onClick={() => setAdding(false)} className="px-3 py-1.5 text-xs text-zinc-400">取消</button>
+                <button onClick={() => setAdding(false)} className="px-3 py-1.5 text-xs text-zinc-400">Cancel</button>
                 <button
                   onClick={async () => {
                     if (!draft.title.trim()) return;
                     await api.upsertMemoryEntry({
                       ...draft,
-                      triggers: draft.triggers.split(/[,，]/).map((s) => s.trim()).filter(Boolean),
+                      triggers: draft.triggers.split(",").map((s) => s.trim()).filter(Boolean),
                     });
                     setDraft({ domain: "pitfall", title: "", triggers: "", content: "", fix: "" });
                     setAdding(false);
@@ -221,7 +221,7 @@ export function MindView({ assets, notes, viewport, onUpdateViewport, onRefreshA
                   }}
                   className="rounded-lg bg-amber-500 px-4 py-1.5 text-xs font-semibold text-zinc-950"
                 >
-                  保存先验
+                  Save Prior
                 </button>
               </div>
             </div>
@@ -233,7 +233,7 @@ export function MindView({ assets, notes, viewport, onUpdateViewport, onRefreshA
                 <div className="flex items-start justify-between gap-2">
                   <div>
                     <span className="mono rounded bg-amber-500/15 px-2 py-0.5 text-xs text-amber-300">{e.domain}</span>
-                    <span className="mono ml-2 text-xs text-zinc-400">命中 ×{e.hit_count}</span>
+                    <span className="mono ml-2 text-xs text-zinc-400">hits ×{e.hit_count}</span>
                   </div>
                   <button
                     onClick={async () => {
@@ -247,7 +247,7 @@ export function MindView({ assets, notes, viewport, onUpdateViewport, onRefreshA
                 </div>
                 <h4 className="mt-2 text-sm font-semibold text-white">{e.title}</h4>
                 <p className="mt-1 text-sm leading-relaxed text-zinc-300">{e.content}</p>
-                {e.fix && <p className="mt-1.5 text-xs text-emerald-300">✓ 解法：{e.fix}</p>}
+                {e.fix && <p className="mt-1.5 text-xs text-emerald-300">✓ Fix: {e.fix}</p>}
                 {e.triggers?.length > 0 && (
                   <div className="mt-2.5 flex flex-wrap gap-1">
                     {e.triggers.map((t) => (
@@ -266,7 +266,7 @@ export function MindView({ assets, notes, viewport, onUpdateViewport, onRefreshA
       {tab === "memory" && (
         <div className="flex flex-1 flex-col gap-3 p-5">
           <div className="flex items-center justify-between">
-            <span className="text-sm text-zinc-300">自动由分领域记忆同步生成的 Markdown 视图，也可手动编辑。</span>
+            <span className="text-sm text-zinc-300">Auto-synced Markdown view of your domain memory pack. Editable anytime.</span>
             <button
               onClick={async () => {
                 setSaving(true);
@@ -275,7 +275,7 @@ export function MindView({ assets, notes, viewport, onUpdateViewport, onRefreshA
               }}
               className="inline-flex items-center gap-1.5 rounded-lg bg-zinc-800 px-3.5 py-1.5 text-sm text-zinc-100 hover:bg-zinc-700"
             >
-              <Save className="h-4 w-4" /> {saving ? "保存中..." : "保存 MEMORY.md"}
+              <Save className="h-4 w-4" /> {saving ? "Saving..." : "Save MEMORY.md"}
             </button>
           </div>
           <textarea
@@ -293,16 +293,16 @@ export function MindView({ assets, notes, viewport, onUpdateViewport, onRefreshA
               onClick={async () => {
                 const created = await api.createAsset({
                   kind: "note",
-                  title: "新的科研想法",
+                  title: "New Research Note",
                   tags: ["idea"],
-                  body: "## 想法与假设\n\n可用 `@` 关联数据集、论文或代码。\n",
+                  body: "## Hypothesis & Notes\n\nReference any dataset, paper, or repo with `@asset_id`.\n",
                 });
                 onRefreshAssets();
                 onUpdateViewport({ noteId: created.id });
               }}
               className="mb-2 flex w-full items-center justify-center gap-1 rounded-lg bg-zinc-800 py-2 text-xs font-medium text-zinc-100 hover:bg-zinc-700"
             >
-              <Plus className="h-3.5 w-3.5" /> 新建灵感卡片
+              <Plus className="h-3.5 w-3.5" /> New Note
             </button>
             {notes.map((n) => (
               <button
@@ -338,11 +338,11 @@ export function MindView({ assets, notes, viewport, onUpdateViewport, onRefreshA
                   disabled={saving}
                   className="inline-flex items-center gap-1.5 rounded-lg bg-zinc-800 px-4 py-2 text-sm text-zinc-100 hover:bg-zinc-700"
                 >
-                  <Save className="h-4 w-4" /> {saving ? "保存中..." : "保存"}
+                  <Save className="h-4 w-4" /> {saving ? "Saving..." : "Save"}
                 </button>
               </div>
               <div className="flex flex-wrap items-center gap-2 text-xs">
-                <span className="inline-flex items-center gap-1 text-zinc-400"><Link2 className="h-3.5 w-3.5" /> 引用资产：</span>
+                <span className="inline-flex items-center gap-1 text-zinc-400"><Link2 className="h-3.5 w-3.5" /> Link asset:</span>
                 {assets.filter((a) => a.kind !== "note" && a.kind !== "project").slice(0, 6).map((a) => (
                   <button
                     key={a.id}
@@ -372,7 +372,7 @@ export function MindView({ assets, notes, viewport, onUpdateViewport, onRefreshA
               />
             </div>
           ) : (
-            <div className="flex flex-1 items-center justify-center text-sm text-zinc-400">暂无灵感卡片</div>
+            <div className="flex flex-1 items-center justify-center text-sm text-zinc-400">No notes yet.</div>
           )}
         </div>
       )}

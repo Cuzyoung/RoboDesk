@@ -157,7 +157,7 @@ class WorkspaceManager:
             encoding="utf-8",
         )
 
-        project = self.db.create_asset("project", "Bimanual Peg-in-Hole VLA Study (示例)", summary="内置演示项目，可随时一键清空。", tags=["VLA", "Manipulation", "demo"])
+        project = self.db.create_asset("project", "Bimanual Peg-in-Hole VLA Study (Demo)", summary="Built-in sample project. Clear anytime in one click.", tags=["VLA", "Manipulation", "demo"])
         ds = self.register_dataset(str(ds_dir), title="ALOHA Peg Insertion (Demo 100Hz)", project_id=project["id"])
         repo = self.register_repo(str(repo_dir), title="mini_vla_policy", project_id=project["id"])
         self.db.update_asset(ds["id"], tags=[*(ds.get("tags") or []), "demo"])
@@ -177,15 +177,15 @@ class WorkspaceManager:
         paper = self.register_paper("Flow-Matching VLA (Demo)", path_str=str(paper_md), project_id=project["id"], summary="VLM backbone + continuous flow matching action expert.", card=p_card)
         self.db.update_asset(paper["id"], tags=[*(paper.get("tags") or []), "demo"])
         note = self.db.create_asset(
-            "note", "假设：训练前过滤夹爪闭合速度尖峰", project_id=project["id"],
-            summary="对比 ep_002 滑动失败与正常轨迹，验证接触阶段缩短 chunk 执行步数。",
+            "note", "Hypothesis: Filter Gripper Velocity Spikes", project_id=project["id"],
+            summary="Compare ep_002 slip failure against nominal runs and test shorter chunk execution steps during contact.",
             tags=["hypothesis", "failure-analysis", "demo"],
-            body=f"## 实验假设\n\n在 @{ds['id']} 中，失败轨迹 `ep_002` 在 `t=2.8s` 出现尖峰，与 @{paper['id']} 提到的接触局限吻合。\n\n### 下一步\n- 检查 @{repo['id']} 的 `exec_steps` 参数。\n",
+            body=f"## Hypothesis\n\nIn @{ds['id']}, failed run `ep_002` spikes at `t=2.8s`, matching the contact limitation noted in @{paper['id']}.\n\n### Next Steps\n- Inspect `exec_steps` in @{repo['id']}.\n",
         )
         self.memory.sync_note_file_and_links(note)
         self.db.add_link(repo["id"], ds["id"], relation="trains_on")
         self.db.add_link(repo["id"], paper["id"], relation="implements")
-        self.db.create_session("具身科研新对话", project_id=project["id"])
+        self.db.create_session("New Research Chat", project_id=project["id"])
         return True
 
     def delete_asset_safely(self, asset_id: str) -> dict[str, Any] | None:
@@ -210,7 +210,7 @@ class WorkspaceManager:
         (self.paths.meta_dir / ".demo_seeded").write_text("cleared\n", encoding="utf-8")
         removed = 0
         for a in self.db.list_assets(limit=500):
-            is_demo = "demo" in (a.get("tags") or []) or "/demo_data/" in (a.get("uri") or "") or a["title"].startswith("Bimanual Peg-in-Hole") or "(Demo" in a["title"] or a["title"] == "假设：训练前过滤夹爪闭合速度尖峰"
+            is_demo = "demo" in (a.get("tags") or []) or "/demo_data/" in (a.get("uri") or "") or a["title"].startswith("Bimanual Peg-in-Hole") or "(Demo" in a["title"] or a["title"].startswith("Hypothesis: Filter Gripper")
             if is_demo and self.delete_asset_safely(a["id"]):
                 removed += 1
         self.paths.safe_delete_generated(self.paths.demo_dir)

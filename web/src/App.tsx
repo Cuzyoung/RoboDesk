@@ -12,12 +12,12 @@ import { TerminalDrawer } from "./components/TerminalDrawer";
 import type { Asset, FsBrowseResult, PublicConfig, SkillInfo, UIAction, ViewKind, ViewportContext } from "./types";
 
 const TOP_TABS: Array<{ id: ViewKind; label: string; icon: any }> = [
-  { id: "chat", label: "对话", icon: MessageSquare },
-  { id: "mindmap", label: "思维导图", icon: Network },
-  { id: "data", label: "轨迹数据", icon: Database },
-  { id: "papers", label: "论文", icon: FileText },
-  { id: "code", label: "代码", icon: Code2 },
-  { id: "mind", label: "先验与踩坑", icon: Brain },
+  { id: "chat", label: "Chat", icon: MessageSquare },
+  { id: "mindmap", label: "Mind Map", icon: Network },
+  { id: "data", label: "Datasets", icon: Database },
+  { id: "papers", label: "Papers", icon: FileText },
+  { id: "code", label: "Code", icon: Code2 },
+  { id: "mind", label: "Priors & Pitfalls", icon: Brain },
 ];
 
 function ResizeHandle({ onDrag, dir = "col" }: { onDrag: (delta: number) => void; dir?: "col" | "row" }) {
@@ -41,7 +41,7 @@ function ResizeHandle({ onDrag, dir = "col" }: { onDrag: (delta: number) => void
   return (
     <div
       onMouseDown={start}
-      title={dir === "col" ? "拖动调节面板宽度" : "拖动调节终端高度"}
+      title={dir === "col" ? "Drag to resize panel" : "Drag to resize terminal"}
       className={dir === "col" ? "z-20 w-1.5 shrink-0 cursor-col-resize bg-zinc-800/80 transition hover:bg-sky-500" : "z-20 h-1.5 shrink-0 cursor-row-resize bg-zinc-800/80 transition hover:bg-sky-500"}
     />
   );
@@ -203,17 +203,17 @@ export default function App() {
 
   const buildProjectMapMd = () => {
     const groups: Array<[string, Asset[]]> = [
-      ["轨迹与数据", projectAssets.filter((a) => a.kind === "dataset")],
-      ["代码仓库", projectAssets.filter((a) => a.kind === "repo")],
-      ["精读论文", projectAssets.filter((a) => a.kind === "paper")],
-      ["研究假设与笔记", projectNotes],
-      ["分析产物", projectAssets.filter((a) => a.kind === "artifact")],
+      ["Datasets", projectAssets.filter((a) => a.kind === "dataset")],
+      ["Code Repos", projectAssets.filter((a) => a.kind === "repo")],
+      ["Papers", projectAssets.filter((a) => a.kind === "paper")],
+      ["Notes & Hypotheses", projectNotes],
+      ["Artifacts", projectAssets.filter((a) => a.kind === "artifact")],
     ];
-    const lines = [`# ${activeProj?.title || "RoboDesk 科研项目"}`];
+    const lines = [`# ${activeProj?.title || "RoboDesk Project"}`];
     for (const [label, list] of groups) {
       lines.push(`## ${label} (${list.length})`);
-      if (!list.length) lines.push("- 暂未挂载");
-      for (const item of list.slice(0, 10)) lines.push(`- **${item.title}**${item.summary ? `：${item.summary.slice(0, 48)}` : ""}`);
+      if (!list.length) lines.push("- None mounted");
+      for (const item of list.slice(0, 10)) lines.push(`- **${item.title}**${item.summary ? `: ${item.summary.slice(0, 48)}` : ""}`);
     }
     return lines.join("\n");
   };
@@ -226,7 +226,7 @@ export default function App() {
     !config || config.model.provider === "local_heuristic" ||
     (config.model.provider === "codex_cli" && !config.model.codex_available) ||
     (config.model.provider !== "ollama" && config.model.provider !== "codex_cli" && !config.model.has_api_key);
-  const providerLabel = codexActive ? `Codex CLI · ${config.model.model || "默认模型"}` : isOfflineMode ? "离线模式" : `${config?.model.provider} · ${config?.model.model}`;
+  const providerLabel = codexActive ? `Codex CLI · ${config.model.model || "Default"}` : isOfflineMode ? "Offline Mode" : `${config?.model.provider} · ${config?.model.model}`;
   const activeSession = sessions.find((s) => s.id === sessionId);
   const deskOpen = viewport.view !== "chat";
 
@@ -240,7 +240,7 @@ export default function App() {
           </span>
           <span className="text-zinc-700">/</span>
           <span className="max-w-[200px] truncate text-sm font-medium text-sky-300">
-            {activeProj?.title || "工作区"}
+            {activeProj?.title || "Workspace"}
           </span>
         </div>
 
@@ -263,7 +263,7 @@ export default function App() {
         </nav>
 
         <div className="flex items-center gap-2">
-          <div className="inline-flex items-center rounded-lg border border-zinc-800 bg-zinc-900 text-xs text-zinc-300" title="快捷键: Ctrl + / - / 0 调整字号">
+          <div className="inline-flex items-center rounded-lg border border-zinc-800 bg-zinc-900 text-xs text-zinc-300" title="Shortcut: Ctrl + / - / 0 to scale font size">
             <button onClick={() => setFontPx((p) => Math.max(12, p - 1))} className="px-2 py-1 hover:text-white">A-</button>
             <button onClick={() => setFontPx(16)} className="mono border-x border-zinc-800 px-1.5 py-1 text-zinc-400 hover:text-white">{fontPx}</button>
             <button onClick={() => setFontPx((p) => Math.min(22, p + 1))} className="px-2 py-1 hover:text-white">A+</button>
@@ -272,13 +272,13 @@ export default function App() {
             onClick={() => setSearchOpen(true)}
             className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-800 bg-zinc-900 px-2.5 py-1 text-xs text-zinc-300 hover:border-zinc-700"
           >
-            <Search className="h-3.5 w-3.5" /> 搜索 <kbd className="mono text-zinc-500">⌘K</kbd>
+            <Search className="h-3.5 w-3.5" /> Search <kbd className="mono text-zinc-500">⌘K</kbd>
           </button>
           <button
             onClick={() => setSettingsOpen(true)}
             className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-800 bg-zinc-900 px-2.5 py-1 text-xs text-zinc-200 hover:border-sky-500/50"
           >
-            <Settings className="h-3.5 w-3.5" /> 设置
+            <Settings className="h-3.5 w-3.5" /> Settings
           </button>
         </div>
       </header>
@@ -293,7 +293,7 @@ export default function App() {
           sessions={sessions}
           activeSessionId={sessionId}
           viewport={viewport}
-          providerBadge={codexActive ? "Codex CLI 已就绪" : providerLabel}
+          providerBadge={codexActive ? "Codex CLI Ready" : providerLabel}
           codexReady={!isOfflineMode}
           onSelectProject={(id) => {
             setActiveProjectId(id);
@@ -302,10 +302,10 @@ export default function App() {
           }}
           onDeleteAsset={async (a) => {
             const msg = a.kind === "project"
-              ? `移除项目「${a.title}」？（将清理该项目的桌面记录及 .robodesk/projects/ 下框架自产的笔记/分析产物，绝不删除你的原始文件夹与长期记忆）`
+              ? `Remove project "${a.title}" from your desk? This removes its desk records and RoboDesk-generated files under .robodesk/projects/, while leaving your local folder and long-term memory untouched.`
               : a.kind === "note" || a.kind === "artifact"
-              ? `删除框架生成的产物「${a.title}」？（将同时清理 .robodesk/projects/ 下对应文件）`
-              : `仅从桌面取消挂载「${a.title}」？（绝不删除你电脑上的原始文件）`;
+              ? `Delete generated file "${a.title}"? This also removes its file under .robodesk/projects/.`
+              : `Remove "${a.title}" from your desk? Your local files will not be touched.`;
             if (!window.confirm(msg)) return;
             await api.deleteAsset(a.id);
             if (a.kind === "project") { setActiveProjectId(undefined); setViewport({ view: "chat" }); }
@@ -319,7 +319,7 @@ export default function App() {
             await refreshAll(a.kind === "project" ? undefined : activeProjectId);
           }}
           onClearDemo={async () => {
-            if (!window.confirm("一键清空所有内置示例数据（Demo 轨迹、示例代码、示例论文、示例笔记与示例项目）？清空后不会再自动恢复。")) return;
+            if (!window.confirm("Clear all built-in demo data (sample project, dataset, repo, paper, and note)? It will not be re-created on restart.")) return;
             await api.clearDemo();
             setActiveProjectId(undefined);
             setViewport({ view: "chat" });
@@ -327,7 +327,7 @@ export default function App() {
           }}
           onSelectSession={setSessionId}
           onNewSession={async () => {
-            const s = await api.createSession("新科研对话", activeProjectId);
+            const s = await api.createSession("New Research Chat", activeProjectId);
             await refreshAll(activeProjectId);
             setSessionId(s.id);
           }}
@@ -356,9 +356,9 @@ export default function App() {
                     <div className="flex gap-1.5">
                       {(
                         [
-                          ["project", "项目全景脑图"],
-                          ["note", "当前笔记导图"],
-                          ["memory", "个人具身先验脑图"],
+                          ["project", "Project Overview"],
+                          ["note", "Active Note"],
+                          ["memory", "Robotics Priors"],
                         ] as const
                       ).map(([k, lbl]) => (
                         <button
@@ -389,7 +389,7 @@ export default function App() {
                       markdown={activeMindMapMd}
                       title={mapSource === "note" ? activeNote?.title : activeProj?.title}
                       onGenerateFromChat={() =>
-                        quickAsk("请把我们刚才的科研讨论总结成一份结构清晰的 Markdown 层级思维导图（使用 #/##/### 和列表），并调用 MCP 工具 robodesk_create_note（open_as_mindmap=true）保存到我的项目里。")
+                        quickAsk("Summarize our recent discussion into a concise Markdown mind map (using #/##/### and short bullets) and save it via MCP tool robodesk_create_note (open_as_mindmap=true).")
                       }
                     />
                   </div>
@@ -469,7 +469,7 @@ export default function App() {
 
       {curatorNote && (
         <div className="fixed bottom-4 right-5 z-40 flex items-center gap-2 rounded-xl border border-sky-500/40 bg-zinc-900/95 px-3.5 py-2 text-xs text-sky-200 shadow-xl">
-          <span>✨ 后台整理助手：{curatorNote.summary}</span>
+          <span>✨ Desk Curator: {curatorNote.summary}</span>
           <button onClick={() => setCuratorNote(null)} className="text-zinc-400 hover:text-white"><X className="h-3.5 w-3.5" /></button>
         </div>
       )}
@@ -481,7 +481,7 @@ export default function App() {
               autoFocus
               value={searchQ}
               onChange={(e) => setSearchQ(e.target.value)}
-              placeholder="搜索项目、轨迹目录、论文、代码仓、笔记或产物..."
+              placeholder="Search projects, datasets, papers, repos, notes, or artifacts..."
               className="w-full border-b border-zinc-800 bg-transparent px-5 py-4 text-base text-zinc-100 focus:outline-none"
             />
             <div className="max-h-96 overflow-y-auto p-2.5">
@@ -540,11 +540,11 @@ export default function App() {
 }
 
 const KIND_LABELS = {
-  project: "新建科研项目（可绑定本地项目根文件夹）",
-  dataset: "挂载轨迹 / 数据集目录到当前项目",
-  paper: "导入论文 PDF / Markdown 到当前项目",
-  repo: "挂载代码仓库目录到当前项目",
-  note: "新建笔记 / 思维导图卡片",
+  project: "New Research Project (optional local root folder)",
+  dataset: "Mount Dataset / Trajectory Folder",
+  paper: "Import Paper (PDF / Markdown)",
+  repo: "Mount Local Code Repository",
+  note: "New Note / Mind Map",
 };
 
 function CreateAssetModal({
@@ -581,7 +581,7 @@ function CreateAssetModal({
       const a = await api.createAsset({
         kind,
         project_id: kind === "project" ? undefined : projectId,
-        title: title.trim() || path.split("/").pop() || `新建${kind}`,
+        title: title.trim() || path.split("/").pop() || `New ${kind}`,
         path: path.trim() || undefined,
         summary,
         body: kind === "note" ? summary : "",
@@ -608,11 +608,11 @@ function CreateAssetModal({
               ))}
               {fs.parent && (
                 <button type="button" onClick={() => loadDir(fs.parent!)} className="inline-flex items-center gap-1 rounded-md border border-zinc-700 px-2.5 py-1 text-xs text-zinc-200 hover:bg-zinc-800">
-                  <ArrowUp className="h-3.5 w-3.5" /> 上一级
+                  <ArrowUp className="h-3.5 w-3.5" /> Up
                 </button>
               )}
             </div>
-            <div className="mono truncate text-xs text-sky-300">当前位置：{fs.current}</div>
+            <div className="mono truncate text-xs text-sky-300">Location: {fs.current}</div>
             <div className="max-h-52 space-y-1 overflow-y-auto pr-1">
               {fs.dirs.map((d) => (
                 <button key={d.path} type="button" onClick={() => loadDir(d.path)} className="flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-left text-sm text-zinc-200 hover:bg-zinc-800">
@@ -631,15 +631,15 @@ function CreateAssetModal({
         )}
 
         <div className="grid gap-3 sm:grid-cols-2">
-          <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="名称（留空自动用文件夹名）" className="w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3.5 py-2 text-sm text-zinc-100" />
-          {kind !== "note" && <input value={path} onChange={(e) => setPath(e.target.value)} placeholder="已选本地路径" className="mono w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3.5 py-2 text-sm text-zinc-100" />}
+          <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Name (defaults to folder name)" className="w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3.5 py-2 text-sm text-zinc-100" />
+          {kind !== "note" && <input value={path} onChange={(e) => setPath(e.target.value)} placeholder="Selected local path" className="mono w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3.5 py-2 text-sm text-zinc-100" />}
         </div>
 
-        {kind === "note" && <textarea rows={4} value={summary} onChange={(e) => setSummary(e.target.value)} placeholder="用 # / ## / - 写大纲即可直接渲染为交互思维导图..." className="w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3.5 py-2.5 text-sm text-zinc-100" />}
+        {kind === "note" && <textarea rows={4} value={summary} onChange={(e) => setSummary(e.target.value)} placeholder="Write a Markdown outline (# / ## / -) to render as an interactive mind map..." className="w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3.5 py-2.5 text-sm text-zinc-100" />}
         {error && <div className="text-sm text-rose-400">{error}</div>}
         <div className="flex justify-end gap-2">
-          <button type="button" onClick={onClose} className="rounded-lg px-4 py-2 text-sm text-zinc-300 hover:bg-zinc-800">取消</button>
-          <button type="submit" className="rounded-lg bg-sky-500 px-5 py-2 text-sm font-semibold text-zinc-950 hover:bg-sky-400">确认</button>
+          <button type="button" onClick={onClose} className="rounded-lg px-4 py-2 text-sm text-zinc-300 hover:bg-zinc-800">Cancel</button>
+          <button type="submit" className="rounded-lg bg-sky-500 px-5 py-2 text-sm font-semibold text-zinc-950 hover:bg-sky-400">Confirm</button>
         </div>
       </form>
     </div>
@@ -672,64 +672,64 @@ function SettingsModal({ config, skills, onClose, onSaved }: { config: PublicCon
     <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
       <form onSubmit={save} className="w-full max-w-xl space-y-4 rounded-2xl border border-zinc-700 bg-zinc-900 p-6">
         <div className="flex items-center justify-between">
-          <h3 className="text-base font-semibold text-white">大脑与工作台设置</h3>
+          <h3 className="text-base font-semibold text-white">Model & Workbench Settings</h3>
           <button type="button" onClick={onClose} className="text-zinc-400 hover:text-white"><X className="h-5 w-5" /></button>
         </div>
         <div className="grid gap-3.5 sm:grid-cols-2">
           <label className="space-y-1.5 text-sm sm:col-span-2">
-            <span className="text-zinc-300">Agent 大脑驱动方式</span>
+            <span className="text-zinc-300">Primary Agent Provider</span>
             <select value={provider} onChange={(e) => setProvider(e.target.value as any)} className="w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2 text-zinc-100">
-              <option value="codex_cli">本机 Codex CLI（免 API Key）{config.model.codex_available ? " ✓ 已就绪" : ""}</option>
-              <option value="openai">OpenAI 兼容接口（DeepSeek / SiliconFlow 等）</option>
+              <option value="codex_cli">Local Codex CLI (No API key needed){config.model.codex_available ? " ✓ Ready" : ""}</option>
+              <option value="openai">OpenAI-Compatible API (DeepSeek / OpenRouter / etc.)</option>
               <option value="anthropic">Anthropic Claude API</option>
               <option value="gemini">Google Gemini API</option>
-              <option value="ollama">本地 Ollama</option>
-              <option value="local_heuristic">离线演示模式</option>
+              <option value="ollama">Local Ollama</option>
+              <option value="local_heuristic">Offline Demo Mode</option>
             </select>
           </label>
           {provider === "codex_cli" ? (
             <>
               <label className="space-y-1.5 text-sm">
-                <span className="text-zinc-300">Codex 权限沙箱</span>
+                <span className="text-zinc-300">Codex Sandbox Mode</span>
                 <select value={sandbox} onChange={(e) => setSandbox(e.target.value as any)} className="w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2 text-zinc-100">
-                  <option value="read-only">只读模式（推荐）</option>
-                  <option value="workspace-write">工作区可写</option>
-                  <option value="danger-full-access">完全访问</option>
+                  <option value="read-only">Read-only (Recommended)</option>
+                  <option value="workspace-write">Workspace Write</option>
+                  <option value="danger-full-access">Full Access</option>
                 </select>
               </label>
               <label className="space-y-1.5 text-sm">
-                <span className="text-zinc-300">指定模型（留空默认）</span>
-                <input value={model} onChange={(e) => setModel(e.target.value)} placeholder="留空默认" className="mono w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2 text-zinc-100" />
+                <span className="text-zinc-300">Model Override (optional)</span>
+                <input value={model} onChange={(e) => setModel(e.target.value)} placeholder="Leave blank for default" className="mono w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2 text-zinc-100" />
               </label>
             </>
           ) : provider !== "local_heuristic" && (
             <>
-              <input value={model} onChange={(e) => setModel(e.target.value)} placeholder="模型名称" className="mono rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2 text-sm text-zinc-100" />
-              <input type="password" value={apiKey} onChange={(e) => setApiKey(e.target.value)} placeholder={config.model.has_api_key ? `已存 (${config.model.api_key_preview})` : "API Key"} className="mono rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2 text-sm text-zinc-100" />
+              <input value={model} onChange={(e) => setModel(e.target.value)} placeholder="Model name" className="mono rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2 text-sm text-zinc-100" />
+              <input type="password" value={apiKey} onChange={(e) => setApiKey(e.target.value)} placeholder={config.model.has_api_key ? `Saved (${config.model.api_key_preview})` : "API Key"} className="mono rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2 text-sm text-zinc-100" />
               <input value={baseUrl} onChange={(e) => setBaseUrl(e.target.value)} placeholder="Base URL" className="mono rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2 text-sm text-zinc-100 sm:col-span-2" />
             </>
           )}
-          <input value={editor} onChange={(e) => setEditor(e.target.value)} placeholder="外部编辑器命令 (code)" className="mono rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2 text-sm text-zinc-100 sm:col-span-2" />
+          <input value={editor} onChange={(e) => setEditor(e.target.value)} placeholder="External editor command (code)" className="mono rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2 text-sm text-zinc-100 sm:col-span-2" />
         </div>
 
         <div className="rounded-xl border border-amber-500/30 bg-zinc-950 p-3.5">
           <div className="mb-2 flex items-center justify-between">
-            <span className="text-xs font-semibold text-amber-300">闲时自动睡眠总结（DeepSeek 等便宜 API）</span>
-            <label className="inline-flex items-center gap-1.5 text-xs text-zinc-300"><input type="checkbox" checked={cEnabled} onChange={(e) => setCEnabled(e.target.checked)} /> 启用</label>
+            <span className="text-xs font-semibold text-amber-300">Background Curator & Idle Consolidation (DeepSeek / Low-Cost API)</span>
+            <label className="inline-flex items-center gap-1.5 text-xs text-zinc-300"><input type="checkbox" checked={cEnabled} onChange={(e) => setCEnabled(e.target.checked)} /> Enabled</label>
           </div>
           <div className="grid gap-2 sm:grid-cols-3">
             <input value={cBaseUrl} onChange={(e) => setCBaseUrl(e.target.value)} className="mono rounded-lg border border-zinc-800 bg-zinc-900 px-2.5 py-1.5 text-xs text-zinc-100 sm:col-span-2" />
-            <input type="number" min={5} value={cIdle} onChange={(e) => setCIdle(Number(e.target.value))} className="mono rounded-lg border border-zinc-800 bg-zinc-900 px-2.5 py-1.5 text-xs text-zinc-100" title="空闲分钟" />
+            <input type="number" min={5} value={cIdle} onChange={(e) => setCIdle(Number(e.target.value))} className="mono rounded-lg border border-zinc-800 bg-zinc-900 px-2.5 py-1.5 text-xs text-zinc-100" title="Idle threshold (minutes)" />
             <input value={cModel} onChange={(e) => setCModel(e.target.value)} className="mono rounded-lg border border-zinc-800 bg-zinc-900 px-2.5 py-1.5 text-xs text-zinc-100" />
-            <input type="password" value={cKey} onChange={(e) => setCKey(e.target.value)} placeholder={config.consolidator?.has_api_key ? `已存 (${config.consolidator.api_key_preview})` : "DeepSeek API Key"} className="mono rounded-lg border border-zinc-800 bg-zinc-900 px-2.5 py-1.5 text-xs text-zinc-100 sm:col-span-2" />
+            <input type="password" value={cKey} onChange={(e) => setCKey(e.target.value)} placeholder={config.consolidator?.has_api_key ? `Saved (${config.consolidator.api_key_preview})` : "DeepSeek API Key"} className="mono rounded-lg border border-zinc-800 bg-zinc-900 px-2.5 py-1.5 text-xs text-zinc-100 sm:col-span-2" />
           </div>
         </div>
 
         <div className="flex items-center justify-between text-xs text-zinc-400">
-          <span>已加载 Skills: {skills.map((s) => `${s.name}(${s.maturity})`).join(", ")}</span>
+          <span>Loaded Skills: {skills.map((s) => `${s.name}(${s.maturity})`).join(", ")}</span>
           <div className="flex gap-2">
-            <button type="button" onClick={onClose} className="rounded-lg px-3.5 py-2 text-sm text-zinc-300 hover:bg-zinc-800">取消</button>
-            <button type="submit" className="rounded-lg bg-sky-500 px-5 py-2 text-sm font-semibold text-zinc-950">保存</button>
+            <button type="button" onClick={onClose} className="rounded-lg px-3.5 py-2 text-sm text-zinc-300 hover:bg-zinc-800">Cancel</button>
+            <button type="submit" className="rounded-lg bg-sky-500 px-5 py-2 text-sm font-semibold text-zinc-950">Save</button>
           </div>
         </div>
       </form>

@@ -21,13 +21,13 @@ LINK_PATTERN = re.compile(r"@([a-z]{3}_[0-9a-f]{6,12})")
 ABS_PATH_RE = re.compile(r"(/home/[^/\s]+|/Users/[^/\s]+|[A-Za-z]:\\Users\\[^\\\s]+)")
 
 DOMAINS = (
-    ("pitfall", "踩坑与报错库"),
-    ("hardware_robot", "硬件与机器人本体"),
-    ("data_pipeline", "轨迹与数据先验"),
-    ("vla_training", "策略与训练先验"),
-    ("sim_real", "仿真与真机部署"),
-    ("papers_ideas", "论文与科研想法"),
-    ("profile", "个人科研偏好"),
+    ("pitfall", "Pitfalls & Fixes"),
+    ("hardware_robot", "Hardware & Embodiment"),
+    ("data_pipeline", "Datasets & Telemetry"),
+    ("vla_training", "Policies & Training"),
+    ("sim_real", "Sim-to-Real & Control"),
+    ("papers_ideas", "Papers & Hypotheses"),
+    ("profile", "Research Preferences"),
 )
 DOMAIN_KEYS = {k for k, _ in DOMAINS}
 VIEW_DOMAIN_BOOST = {
@@ -41,9 +41,9 @@ STARTER_ENTRIES = [
     {
         "id": "mem_demo_gripper",
         "domain": "hardware_robot",
-        "title": "夹爪与坐标系检查优先原则",
-        "triggers": ["gripper", "夹爪", "action space", "eef", "坐标系", "manimux"],
-        "content": "分析任何遥操轨迹或策略输出前，先确认夹爪 0/1 开闭语义、动作是绝对值还是增量（delta），以及 EEF 所在坐标系（Base vs Camera）。",
+        "title": "Verify Gripper & Coordinate Frame First",
+        "triggers": ["gripper", "action space", "eef", "frame", "coordinate", "manimux"],
+        "content": "Before analyzing teleop trajectories or policy outputs, always confirm gripper open/close polarity (0 vs 1), absolute vs delta action semantics, and the EEF reference frame (Base vs Camera).",
         "fix": "",
         "hit_count": 0,
         "feedback": 0,
@@ -52,10 +52,10 @@ STARTER_ENTRIES = [
     {
         "id": "mem_demo_ts_pitfall",
         "domain": "pitfall",
-        "title": "高频遥操数据时间戳跳变与静帧排查",
-        "triggers": ["timestamp", "丢帧", "jitter", "spike", "异常", "速度", "轨迹"],
-        "content": "真机遥操采集常因相机 USB 带宽竞争导致 >2.5x median dt 丢帧或传感器静帧，直接用于训练会破坏 action chunk 连续性。",
-        "fix": "训练前先做质量体检，按 2.5x median dt 标记跳变并过滤夹爪闭合前后的速度尖峰。",
+        "title": "Timestamp Jitter & Frozen Frames in High-Hz Teleop",
+        "triggers": ["timestamp", "drop", "jitter", "spike", "anomaly", "velocity", "trajectory"],
+        "content": "Real-robot teleop often suffers USB camera bandwidth contention causing >2.5x median dt drops or static frames, which degrades action-chunk continuity during training.",
+        "fix": "Run a quality audit before training: flag >2.5x median dt gaps and filter velocity spikes around gripper closure.",
         "hit_count": 0,
         "feedback": 0,
         "status": "active",
@@ -134,12 +134,12 @@ class MemoryService:
             lines = [f"# {dlabel} (`{dkey}`)\n"]
             for e in items:
                 tr = ", ".join(e.get("triggers") or [])
-                lines.append(f"## {e['title']} (`{e['id']}` · 命中 {e.get('hit_count', 0)} 次)")
+                lines.append(f"## {e['title']} (`{e['id']}` · {e.get('hit_count', 0)} hits)")
                 if tr:
-                    lines.append(f"- **触发词**: {tr}")
-                lines.append(f"- **先验**: {e.get('content', '')}")
+                    lines.append(f"- **Triggers**: {tr}")
+                lines.append(f"- **Prior**: {e.get('content', '')}")
                 if e.get("fix"):
-                    lines.append(f"- **已验证解法**: {e['fix']}")
+                    lines.append(f"- **Verified Fix**: {e['fix']}")
                 lines.append("")
             (self.domains_dir / f"{dkey}.md").write_text("\n".join(lines), encoding="utf-8")
             if items:
@@ -271,49 +271,49 @@ class MemoryService:
             if cc.api_key or "127.0.0.1" in cc.base_url or "localhost" in cc.base_url:
                 def _fmt(m: dict[str, Any]) -> str:
                     r = int(m.get("rating") or 0)
-                    tag = f" [用户评分:{r}/5★" + (f" 纠偏:{m['feedback_note']}" if m.get("feedback_note") else "") + "]" if r else ""
+                    tag = f" [rating:{r}/5" + (f" note:{m['feedback_note']}" if m.get("feedback_note") else "") + "]" if r else ""
                     return f"[{m['role']}{tag}] {m['content'][:700]}"
 
                 transcript = "\n".join(_fmt(m) for m in msgs[-60:])
                 exist_brief = "\n".join(f"- ({e['domain']}) {e['title']}" for e in existing[:40])
-                prompt = f"{load_prompt('sleep_consolidator')}\n\n## 已有记忆\n{exist_brief or '(无)'}\n\n## 今日对话\n{transcript}"
+                prompt = f"{load_prompt('sleep_consolidator')}\n\n## Existing Memory\n{exist_brief or '(none)'}\n\n## Unconsolidated Transcript\n{transcript}"
                 parsed = await self._call_cheap_json(cfg, prompt, timeout=90.0)
                 if parsed:
                     summary = str(parsed.get("summary") or "")
                     ops = list(parsed.get("operations") or [])
             else:
-                # Offline structured fallback when no DeepSeek/cheap API key is configured yet
+                # Offline structured fallback when no consolidator API key is configured yet
                 for msg in msgs[-25:]:
                     rating = int(msg.get("rating") or 0)
                     if rating in (1, 2):
                         note = (msg.get("feedback_note") or "").strip()
                         if note:
-                            ops.append({"domain": "profile", "title": f"纠偏偏好：{note[:36]}", "triggers": re.findall(r"[A-Za-z0-9_]{3,}|[\u4e00-\u9fff]{2,}", note)[:4] or ["偏好"], "content": f"历史回答被评为 {rating}/5★，用户明确要求：{note}", "fix": note})
+                            ops.append({"domain": "profile", "title": f"Correction: {note[:36]}", "triggers": re.findall(r"[A-Za-z0-9_]{3,}|[\u4e00-\u9fff]{2,}", note)[:4] or ["preference"], "content": f"Prior reply rated {rating}/5; user requested: {note}", "fix": note})
                         continue
                     for ln in [x.strip("-*• ") for x in msg["content"].splitlines() if len(x.strip()) >= 24]:
                         low = ln.lower()
                         dom = None
-                        if any(k in low for k in ("error", "报错", "失败", "坑", "fix", "解决", "spike", "丢帧")):
+                        if any(k in low for k in ("error", "fail", "pitfall", "fix", "spike", "drop")):
                             dom = "pitfall"
-                        elif any(k in low for k in ("manimux", "hdf5", "lerobot", "轨迹", "数据", "格式")):
+                        elif any(k in low for k in ("manimux", "hdf5", "lerobot", "traj", "dataset", "format")):
                             dom = "data_pipeline"
-                        elif any(k in low for k in ("坐标系", "夹爪", "gripper", "urdf", "标定", "hz")):
+                        elif any(k in low for k in ("frame", "gripper", "urdf", "calib", "hz")):
                             dom = "hardware_robot"
-                        elif any(k in low for k in ("idea", "假设", "论文", "backbone", "vla")):
+                        elif any(k in low for k in ("idea", "hypothesis", "paper", "backbone", "vla")):
                             dom = "papers_ideas"
                         if dom:
                             toks = re.findall(r"[A-Za-z0-9_]{3,}", ln)[:4]
                             ops.append({"domain": dom, "title": ln[:48], "triggers": toks or [dom], "content": ln[:320], "fix": ""})
                         if len(ops) >= 4:
                             break
-                summary = f"本地规则整理了 {len(msgs)} 条消息（配置 DeepSeek API 后将启用高质量深度总结）"
+                summary = f"Consolidated {len(msgs)} messages with local heuristics (add a DeepSeek API key for deeper distillation)."
 
             saved_ids = [self.upsert_entry(op)["id"] for op in ops[:12] if op.get("title")]
             self.db.mark_messages_consolidated([m["id"] for m in msgs])
             manifest = self._load_manifest()
             now = utc_now()
             manifest["last_consolidated_at"] = now
-            manifest["last_summary"] = summary or f"整理了 {len(msgs)} 条对话，沉淀 {len(saved_ids)} 条先验"
+            manifest["last_summary"] = summary or f"Consolidated {len(msgs)} messages into {len(saved_ids)} prior(s)."
             manifest["changelog"] = [{"at": now, "processed": len(msgs), "saved": len(saved_ids), "summary": manifest["last_summary"]}, *(manifest.get("changelog") or [])][:20]
             self._save_manifest(manifest)
             return {"status": "completed", "processed": len(msgs), "saved": len(saved_ids), "summary": manifest["last_summary"]}
@@ -389,9 +389,9 @@ class MemoryService:
                 mounted_list = "\n".join(f"- [{a['kind']}] {a['title']} ({a.get('uri') or ''})" for a in assets if a["kind"] in ("repo", "dataset", "paper"))
                 prompt = (
                     f"{load_prompt('desk_curator')}\n\n"
-                    f"## 已挂载目录\n{mounted_list or '(无)'}\n\n"
-                    f"## 现有思维导图\n{(mind_note.get('body') if mind_note else '')[:1600] or '(尚无)'}\n\n"
-                    f"## 本轮对话\n[User] {user_msg[:1500]}\n[Assistant] {assistant_msg[:2600]}"
+                    f"## Mounted Assets\n{mounted_list or '(none)'}\n\n"
+                    f"## Existing Mind Map\n{(mind_note.get('body') if mind_note else '')[:1600] or '(none yet)'}\n\n"
+                    f"## Latest Turn\n[User] {user_msg[:1500]}\n[Assistant] {assistant_msg[:2600]}"
                 )
                 parsed = await self._call_cheap_json(cfg, prompt, timeout=35.0)
             mounted_titles: list[str] = []
@@ -422,14 +422,14 @@ class MemoryService:
                         break
                 clean_md = "\n".join(kept).strip()
                 if clean_md and "#" in clean_md:
-                    mtitle = str(parsed.get("mindmap_title") or (mind_note["title"] if mind_note else "项目研究脑图"))[:60]
+                    mtitle = str(parsed.get("mindmap_title") or (mind_note["title"] if mind_note else "Project Research Map"))[:60]
                     if mind_note:
                         saved = self.db.update_asset(mind_note["id"], title=mtitle, body=clean_md, summary=clean_md.splitlines()[0].lstrip("# ")[:120]) or mind_note
                     else:
-                        saved = self.db.create_asset("note", mtitle, body=clean_md, project_id=project_id, tags=["mindmap", "auto-mindmap"], summary="整理助手自动精炼")
+                        saved = self.db.create_asset("note", mtitle, body=clean_md, project_id=project_id, tags=["mindmap", "auto-mindmap"], summary="Auto-curated mind map")
                     self.sync_note_file_and_links(saved)
                     mindmap_id = saved["id"]
-            parts = ([f"挂载 {', '.join(mounted_titles)}"] if mounted_titles else []) + (["精炼思维导图"] if mindmap_id else [])
+            parts = ([f"Mounted {', '.join(mounted_titles)}"] if mounted_titles else []) + (["Updated mind map"] if mindmap_id else [])
             ev = {"at": utc_now(), "updated": bool(parts), "summary": " · ".join(parts) or str(parsed.get("reason") or ""), "mounted": mounted_titles, "mindmap_id": mindmap_id}
             if ev["updated"]:
                 self.last_curator_event = ev

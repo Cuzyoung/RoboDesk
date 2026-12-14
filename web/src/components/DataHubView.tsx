@@ -80,12 +80,12 @@ export function DataHubView({
   if (!activeDsId) {
     return (
       <div className="flex h-full flex-col items-center justify-center gap-4 p-8 text-center">
-        <p className="text-base text-zinc-300">还没有导入本地数据集或 ManiMux 轨迹目录</p>
+        <p className="text-base text-zinc-300">No local dataset or trajectory folder mounted yet.</p>
         <button
           onClick={onOpenCreate}
           className="inline-flex items-center gap-2 rounded-xl bg-sky-500 px-5 py-2.5 text-sm font-semibold text-zinc-950 hover:bg-sky-400"
         >
-          <FolderOpen className="h-4 w-4" /> 选择本地轨迹目录
+          <FolderOpen className="h-4 w-4" /> Mount Dataset Folder
         </button>
       </div>
     );
@@ -117,10 +117,10 @@ export function DataHubView({
             onClick={onOpenCreate}
             className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-700 bg-zinc-900 px-3 py-1.5 text-sm text-zinc-200 hover:border-sky-500/60"
           >
-            <FolderOpen className="h-4 w-4 text-sky-400" /> 导入本地轨迹
+            <FolderOpen className="h-4 w-4 text-sky-400" /> Mount Folder
           </button>
           <span className="mono text-xs text-zinc-400">
-            {inspect?.episode_count ?? episodes.length} 条轨迹 · {inspect?.estimated_fps ?? 0} Hz
+            {inspect?.episode_count ?? episodes.length} episodes · {inspect?.estimated_fps ?? 0} Hz
           </span>
         </div>
         <div className="flex items-center gap-2">
@@ -129,14 +129,14 @@ export function DataHubView({
               onClick={() => onUpdateViewport({ timeRange: undefined })}
               className="rounded-lg border border-zinc-700 px-3 py-1.5 text-sm text-zinc-200 hover:bg-zinc-800"
             >
-              重置缩放
+              Reset Zoom
             </button>
           )}
           <button
-            onClick={() => onQuickAsk("探查当前数据集的文件结构与格式")}
+            onClick={() => onQuickAsk("Inspect the directory layout and file schema of the active dataset.")}
             className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-700 bg-zinc-900 px-3 py-1.5 text-sm text-zinc-200 hover:bg-zinc-800"
           >
-            <Bot className="h-4 w-4 text-sky-400" /> Agent 探查格式
+            <Bot className="h-4 w-4 text-sky-400" /> Inspect Schema
           </button>
           <button
             onClick={runAudit}
@@ -144,7 +144,7 @@ export function DataHubView({
             className="inline-flex items-center gap-1.5 rounded-lg bg-sky-500/20 px-3.5 py-1.5 text-sm font-medium text-sky-300 hover:bg-sky-500/30 disabled:opacity-50"
           >
             <ShieldCheck className="h-4 w-4" />
-            {auditing ? "体检中..." : "一键质量体检"}
+            {auditing ? "Auditing..." : "Quality Audit"}
           </button>
         </div>
       </div>
@@ -152,7 +152,7 @@ export function DataHubView({
       <div className="flex flex-1 overflow-hidden">
         <div className="w-64 shrink-0 overflow-y-auto border-r border-zinc-800 p-3">
           <div className="mb-2 px-1 text-xs font-semibold text-zinc-400">
-            轨迹列表 ({episodes.length})
+            Episodes ({episodes.length})
           </div>
           <div className="space-y-1.5">
             {episodes.map((ep) => {
@@ -175,14 +175,14 @@ export function DataHubView({
                     {ep.success === false && <XCircle className="h-4 w-4 shrink-0 text-orange-400" />}
                   </div>
                   <div className="mt-1 text-xs text-zinc-400">
-                    {ep.num_steps > 0 ? `${ep.duration_sec}s · ${ep.num_steps} 步` : ep.notes || "包含媒体/原始文件"}
+                    {ep.num_steps > 0 ? `${ep.duration_sec}s · ${ep.num_steps} steps` : ep.notes || "Media / raw files"}
                   </div>
                 </button>
               );
             })}
             {episodes.length === 0 && (
               <div className="rounded-xl border border-zinc-800 bg-zinc-900/60 p-3 text-xs leading-relaxed text-zinc-400">
-                暂未直接解析出标准轨迹文件。点上方「Agent 探查格式」让助手扫描这个目录里的真实文件结构！
+                No standard episode format detected yet. Click “Inspect Schema” above to let the agent analyze this folder.
               </div>
             )}
           </div>
@@ -193,7 +193,7 @@ export function DataHubView({
             <div className="rounded-xl border border-orange-500/40 bg-orange-500/10 p-4">
               <div className="mb-2.5 flex items-center gap-2 text-sm font-semibold text-orange-300">
                 <AlertTriangle className="h-4 w-4" />
-                质量体检发现 {auditIssues.length} 处异常（点击跳转对应轨迹与时间段）
+                {auditIssues.length} anomaly(ies) detected — click to jump to episode & window
               </div>
               <div className="flex flex-wrap gap-2">
                 {auditIssues.map((iss, i) => (
@@ -245,7 +245,7 @@ export function DataHubView({
             <div className="rounded-xl border border-zinc-800 bg-zinc-900/50 p-4">
               <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
                 <div className="text-sm font-semibold text-zinc-100">
-                  传感器与动作曲线 — <span className="mono text-sky-400">{activeEp?.label}</span>
+                  Telemetry & Actions — <span className="mono text-sky-400">{activeEp?.label}</span>
                 </div>
                 <div className="flex flex-wrap gap-1.5">
                   {allChannels.map((ch) => {
@@ -282,7 +282,7 @@ export function DataHubView({
           ) : (
             activeEp && (
               <div className="rounded-xl border border-zinc-800 bg-zinc-900/50 p-4">
-                <div className="text-sm font-semibold text-zinc-100">当前轨迹包含的文件</div>
+                <div className="text-sm font-semibold text-zinc-100">Files in Episode</div>
                 <div className="mono mt-2 flex flex-wrap gap-2 text-xs text-zinc-300">
                   {(activeEp.files || []).map((f) => (
                     <span key={f} className="rounded-md bg-zinc-800 px-2.5 py-1">
@@ -291,10 +291,10 @@ export function DataHubView({
                   ))}
                 </div>
                 <button
-                  onClick={() => onQuickAsk(`探查 ${activeEp.label} 的数据格式和字段结构`)}
+                  onClick={() => onQuickAsk(`Inspect the file format and fields in ${activeEp.label}`)}
                   className="mt-3 rounded-lg bg-sky-500/20 px-3.5 py-2 text-sm font-medium text-sky-300 hover:bg-sky-500/30"
                 >
-                  让右侧 Agent 用 Python 解析这些文件
+                  Parse with Agent in Python
                 </button>
               </div>
             )
@@ -302,7 +302,7 @@ export function DataHubView({
 
           <div className="rounded-xl border border-zinc-800 bg-zinc-900/50 p-4">
             <div className="mb-3 flex items-center justify-between">
-              <h3 className="text-sm font-semibold text-zinc-100">具身语义卡片 (dataset_card.yaml)</h3>
+              <h3 className="text-sm font-semibold text-zinc-100">Dataset Card (dataset_card.yaml)</h3>
               <button
                 onClick={async () => {
                   setSavingCard(true);
@@ -313,17 +313,17 @@ export function DataHubView({
                 disabled={savingCard}
                 className="inline-flex items-center gap-1.5 rounded-lg bg-zinc-800 px-3 py-1.5 text-sm text-zinc-100 hover:bg-zinc-700"
               >
-                <Save className="h-4 w-4" /> {savingCard ? "保存中..." : "保存卡片"}
+                <Save className="h-4 w-4" /> {savingCard ? "Saving..." : "Save Card"}
               </button>
             </div>
             <div className="grid gap-3.5 sm:grid-cols-2">
               {[
-                ["embodiment", "机器人本体 (Embodiment)"],
-                ["control_frequency_hz", "控制频率 (Hz)"],
-                ["action_space", "动作空间语义 (Delta/Abs, EEF/Joint)"],
-                ["coordinate_frame", "坐标系 (Base/Camera/Tool)"],
-                ["gripper_semantics", "夹爪语义 (开闭范围)"],
-                ["notes", "采集备注"],
+                ["embodiment", "Robot Embodiment"],
+                ["control_frequency_hz", "Control Frequency (Hz)"],
+                ["action_space", "Action Space (Delta/Abs, EEF/Joint)"],
+                ["coordinate_frame", "Coordinate Frame (Base/Camera/Tool)"],
+                ["gripper_semantics", "Gripper Semantics (Open/Close Range)"],
+                ["notes", "Collection Notes"],
               ].map(([k, label]) => (
                 <label key={k} className="block space-y-1.5">
                   <span className="text-xs font-medium text-zinc-300">{label}</span>

@@ -60,31 +60,31 @@ const PaperFlatIcon = () => (
 const STARTER_CARDS = [
   {
     icon: IdeaFlatIcon,
-    title: "头脑风暴新 Idea",
-    prompt: "结合具身智能 Manipulation / VLA 方向，帮我头脑风暴 3 个有发表潜力的新研究问题，并分析各自最难的实验瓶颈。",
+    title: "Brainstorm Research Ideas",
+    prompt: "Brainstorm 3 publishable research ideas in Manipulation / VLA and outline the hardest experimental bottleneck for each.",
   },
   {
     icon: TrajectoryFlatIcon,
-    title: "整理并分析本地 ManiMux 轨迹",
-    prompt: "帮我找一下电脑里我的 ManiMux 轨迹或数据目录，看看里面是什么格式、有多少条轨迹，并调用 MCP 挂载到 RoboDesk 桌面上。",
+    title: "Inspect Local Robot Trajectories",
+    prompt: "Find my local robot trajectory / dataset folders, inspect their format and episode counts, and mount them onto the RoboDesk sidebar via MCP.",
   },
   {
     icon: CodeFlowFlatIcon,
-    title: "陪我看本地具身代码仓",
-    prompt: "帮我看看我本地已有的机器人项目代码结构，梳清 Observation → Policy → Action 的完整数据流，并挂载到桌面。",
+    title: "Map a Local Robotics Codebase",
+    prompt: "Walk through my local robotics repository, trace the Observation -> Policy -> Action dataflow, and mount the repo onto my desk.",
   },
   {
     icon: PaperFlatIcon,
-    title: "精读并拆解一篇论文",
-    prompt: "帮我按 Backbone、Action Space、Action Horizon、真机评测和主要局限，拆解桌面上当前这篇论文，并提出可改进的研究点。",
+    title: "Dissect a Robotics Paper",
+    prompt: "Break down the active paper by Backbone, Action Space, Action Horizon, Real-World Eval, and Limitations, then suggest concrete follow-up experiments.",
   },
 ];
 
 const SIDE_PROMPTS: Record<string, string[]> = {
-  data: ["探查当前数据集的文件结构与格式", "体检并分析当前数据集的异常轨迹"],
-  papers: ["拆解这篇论文的核心创新与局限", "对比这篇论文和我们本地数据的差异"],
-  code: ["梳理这个仓库的 Policy/Data 数据流", "解释当前文件的关键实现"],
-  mind: ["基于当前笔记提出 2 个可验证实验假设", "帮我整理成更清晰的实验计划"],
+  data: ["Inspect the active dataset layout and schema", "Audit this dataset for anomalies and spikes"],
+  papers: ["Summarize core contributions and limitations", "Compare this paper against our local dataset"],
+  code: ["Trace the Policy / Data pipeline in this repo", "Explain the key logic in the active file"],
+  mind: ["Propose 2 testable hypotheses from this note", "Turn this note into an actionable experiment plan"],
 };
 
 function FormattedText({ text }: { text: string }) {
@@ -132,7 +132,7 @@ function MemoryHitBar({ hits }: { hits: MemoryHit[] }) {
     <div className="mb-3 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2">
       <div className="flex flex-wrap items-center gap-1.5">
         <span className="inline-flex items-center gap-1 text-xs font-semibold text-amber-300">
-          <Brain className="h-3.5 w-3.5" /> 命中 {hits.length} 条个人先验:
+          <Brain className="h-3.5 w-3.5" /> {hits.length} Prior{hits.length > 1 ? "s" : ""} Matched:
         </span>
         {hits.map((h) => (
           <button
@@ -150,21 +150,21 @@ function MemoryHitBar({ hits }: { hits: MemoryHit[] }) {
           .map((h) => (
             <div key={h.id} className="mt-2 rounded-lg bg-zinc-950/90 p-2.5 text-xs text-zinc-200">
               <div className="leading-relaxed">{h.content}</div>
-              {h.fix && <div className="mt-1 text-emerald-300">已验证解法：{h.fix}</div>}
+              {h.fix && <div className="mt-1 text-emerald-300">Verified fix: {h.fix}</div>}
               <div className="mt-2 flex items-center justify-between text-zinc-400">
-                <span className="mono">命中词: {(h.matched_terms || []).join(", ")}</span>
+                <span className="mono">Matched: {(h.matched_terms || []).join(", ")}</span>
                 <div className="flex gap-1.5">
                   <button
                     onClick={() => vote(h.id, 1)}
                     className={`inline-flex items-center gap-1 rounded px-2 py-0.5 ${voted[h.id] === 1 ? "bg-emerald-500/30 text-emerald-200" : "bg-zinc-800 hover:text-white"}`}
                   >
-                    <ThumbsUp className="h-3 w-3" /> 有用
+                    <ThumbsUp className="h-3 w-3" /> Helpful
                   </button>
                   <button
                     onClick={() => vote(h.id, -2)}
                     className={`inline-flex items-center gap-1 rounded px-2 py-0.5 ${voted[h.id] === -2 ? "bg-rose-500/30 text-rose-200" : "bg-zinc-800 hover:text-white"}`}
                   >
-                    <ThumbsDown className="h-3 w-3" /> 误命中
+                    <ThumbsDown className="h-3 w-3" /> False Hit
                   </button>
                 </div>
               </div>
@@ -197,21 +197,21 @@ function MessageRatingBar({ msg, onRated }: { msg: ChatMessage; onRated: (rating
     <div className="mt-3 border-t border-zinc-800/80 pt-2">
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-zinc-400">
         <div className="inline-flex items-center gap-1">
-          <span className="mr-1 text-zinc-500">给回答打分:</span>
+          <span className="mr-1 text-zinc-500">Rate reply:</span>
           {[1, 2, 3, 4, 5].map((s) => (
-            <button key={s} onClick={() => pick(s)} title={`${s} 星`} className="p-0.5 hover:scale-110">
+            <button key={s} onClick={() => pick(s)} title={`${s} star${s > 1 ? "s" : ""}`} className="p-0.5 hover:scale-110">
               <Star className={`h-3.5 w-3.5 ${s <= rating ? "fill-amber-400 text-amber-400" : "text-zinc-600 hover:text-zinc-300"}`} />
             </button>
           ))}
           {rating > 0 && (
             <span className="ml-1.5 text-amber-300">
-              {rating <= 2 ? "已标低分（闲时总结将学习纠偏）" : rating >= 4 ? "已标高分（优先沉淀）" : `${rating}★`}
+              {rating <= 2 ? "Flagged for correction on next consolidation" : rating >= 4 ? "Prioritized for memory consolidation" : `${rating}★`}
             </span>
           )}
         </div>
         {rating > 0 && !showNote && (
           <button onClick={() => setShowNote(true)} className="text-zinc-500 hover:text-zinc-200">
-            {note ? `纠偏：${note.slice(0, 24)}` : "+ 写一句原因"}
+            {note ? `Note: ${note.slice(0, 24)}` : "+ Add feedback"}
           </button>
         )}
       </div>
@@ -221,11 +221,11 @@ function MessageRatingBar({ msg, onRated }: { msg: ChatMessage; onRated: (rating
             autoFocus
             value={note}
             onChange={(e) => setNote(e.target.value)}
-            placeholder="哪里不好？写一句让今晚 DeepSeek 记住（回车保存）..."
+            placeholder="What should the agent do differently next time? (Enter to save)"
             className="flex-1 rounded-lg border border-zinc-700 bg-zinc-950 px-2.5 py-1 text-xs text-zinc-100 focus:border-amber-500 focus:outline-none"
           />
           <button type="submit" className="rounded-lg bg-amber-500 px-2.5 py-1 text-xs font-semibold text-zinc-950">
-            保存
+            Save
           </button>
         </form>
       )}
@@ -309,7 +309,7 @@ export function AgentPanel({
     } catch (err: any) {
       setMessages((prev) => [
         ...prev,
-        { id: `err_${Date.now()}`, session_id: sessionId || "", role: "assistant", content: `错误：${err.message}`, created_at: new Date().toISOString() },
+        { id: `err_${Date.now()}`, session_id: sessionId || "", role: "assistant", content: `Error: ${err.message}`, created_at: new Date().toISOString() },
       ]);
     } finally {
       setStreaming(false);
@@ -326,7 +326,7 @@ export function AgentPanel({
     viewport.timeRange ? `${viewport.timeRange[0]}s–${viewport.timeRange[1]}s` : null,
     viewport.filePath ? viewport.filePath.split("/").pop() : null,
     viewport.line ? `L${viewport.line}` : null,
-    viewport.selection ? "已划选论文段落" : null,
+    viewport.selection ? "Paper excerpt selected" : null,
   ]
     .filter(Boolean)
     .join(" · ");
@@ -344,7 +344,7 @@ export function AgentPanel({
         <div className="flex min-w-0 items-center gap-2.5">
           <Bot className="h-5 w-5 shrink-0 text-sky-400" />
           <span className="truncate text-base font-semibold text-white">
-            {sessionTitle || "具身科研对话"}
+            {sessionTitle || "Research Chat"}
           </span>
           {contextSummary && (
             <span className="mono hidden items-center gap-1 rounded-md bg-sky-500/15 px-2 py-0.5 text-xs text-sky-200 sm:inline-flex">
@@ -357,7 +357,7 @@ export function AgentPanel({
             onClick={onOpenMind}
             className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-800 bg-zinc-900 px-2.5 py-1.5 text-xs text-zinc-200 hover:border-amber-500/50 hover:text-amber-200"
           >
-            <BookMarked className="h-3.5 w-3.5" /> 记忆
+            <BookMarked className="h-3.5 w-3.5" /> Memory
           </button>
           <button
             onClick={onOpenSettings}
@@ -374,12 +374,12 @@ export function AgentPanel({
             <div className="space-y-6 pt-4">
               <div className="space-y-2">
                 <h1 className={`${isFull ? "text-2xl" : "text-lg"} font-bold tracking-tight text-white`}>
-                  你好，今天推进哪块具身科研？
+                  What are we working on today?
                 </h1>
                 <p className="text-sm leading-relaxed text-zinc-300">
                   {isOfflineMode
-                    ? "当前处于离线模式，点右上角设置可接入 Codex CLI 或大模型 API。"
-                    : "已连接本机 Codex 大脑：你可以直接聊 Idea、拆论文、让我看你电脑里的代码仓和 ManiMux 轨迹，我会自动帮你整理到左侧科研桌面。"}
+                    ? "Running in offline demo mode. Open Settings to connect Codex CLI or an LLM API provider."
+                    : "Connected to your local Codex brain — brainstorm ideas, dissect papers, inspect codebases and robot trajectories, and let the desk stay organized automatically."}
                 </p>
               </div>
               <div className={`grid gap-3 ${isFull ? "sm:grid-cols-2" : "grid-cols-1"}`}>
@@ -453,12 +453,12 @@ export function AgentPanel({
                 <div className="mb-2.5 flex flex-wrap gap-1.5">
                   {liveTools.map((t, i) => (
                     <span key={i} className="mono rounded-md bg-sky-500/20 px-2 py-0.5 text-xs text-sky-300">
-                      正在执行：{t}
+                      Running: {t}
                     </span>
                   ))}
                 </div>
               )}
-              {liveText ? <FormattedText text={liveText} /> : <span className="text-sm text-zinc-400">Codex 正在思考与检查本地环境...</span>}
+              {liveText ? <FormattedText text={liveText} /> : <span className="text-sm text-zinc-400">Codex is thinking and inspecting local context...</span>}
             </div>
           )}
           <div ref={endRef} />
@@ -498,7 +498,7 @@ export function AgentPanel({
                   send();
                 }
               }}
-              placeholder="直接聊 Idea、问论文、让我看你的本地代码或 ManiMux 轨迹... (Enter 发送，Shift+Enter 换行)"
+              placeholder="Ask about ideas, papers, local repos, or robot trajectories... (Enter to send, Shift+Enter for newline)"
               className="flex-1 resize-none rounded-xl border border-zinc-700 bg-zinc-900 px-4 py-3 text-sm text-zinc-100 placeholder:text-zinc-500 focus:border-sky-500 focus:outline-none"
             />
             <button

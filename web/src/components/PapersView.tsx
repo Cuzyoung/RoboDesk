@@ -36,7 +36,7 @@ export function PapersView({ papers, viewport, onUpdateViewport, onRefreshAssets
   if (!activePaperId) {
     return (
       <div className="flex h-full items-center justify-center text-base text-zinc-400">
-        还没有导入论文。点击左侧「论文 → + 导入」选择本地 PDF 或 Markdown 笔记。
+        No papers added yet. Click “Papers → + Add” in the sidebar to import a PDF or Markdown file.
       </div>
     );
   }
@@ -62,13 +62,13 @@ export function PapersView({ papers, viewport, onUpdateViewport, onRefreshAssets
                 onClick={() => setMode("pdf")}
                 className={`rounded px-2.5 py-1 ${mode === "pdf" ? "bg-zinc-700 text-white" : "text-zinc-400"}`}
               >
-                PDF 原文
+                PDF
               </button>
               <button
                 onClick={() => setMode("text")}
                 className={`rounded px-2.5 py-1 ${mode === "text" ? "bg-zinc-700 text-white" : "text-zinc-400"}`}
               >
-                提取文本
+                Extracted Text
               </button>
             </div>
           )}
@@ -85,7 +85,7 @@ export function PapersView({ papers, viewport, onUpdateViewport, onRefreshAssets
             disabled={extracting}
             className="inline-flex items-center gap-1.5 rounded-lg bg-violet-500/20 px-3.5 py-1.5 text-sm font-medium text-violet-300 hover:bg-violet-500/30"
           >
-            <Sparkles className="h-4 w-4" /> {extracting ? "提取中..." : "自动提取 12 维卡片"}
+            <Sparkles className="h-4 w-4" /> {extracting ? "Extracting..." : "Auto-Fill 12-Dim Card"}
           </button>
           <button
             onClick={async () => {
@@ -97,7 +97,7 @@ export function PapersView({ papers, viewport, onUpdateViewport, onRefreshAssets
             disabled={saving}
             className="inline-flex items-center gap-1.5 rounded-lg bg-zinc-800 px-3.5 py-1.5 text-sm font-medium text-zinc-100 hover:bg-zinc-700"
           >
-            <Save className="h-4 w-4" /> {saving ? "保存中..." : "保存卡片"}
+            <Save className="h-4 w-4" /> {saving ? "Saving..." : "Save Card"}
           </button>
         </div>
       </div>
@@ -118,14 +118,14 @@ export function PapersView({ papers, viewport, onUpdateViewport, onRefreshAssets
             />
           ) : (
             <div className="space-y-4">
-              <div className="text-xs text-zinc-400">提示：鼠标划选任意段落，会自动同步到右侧 Agent 上下文方便追问。</div>
+              <div className="text-xs text-zinc-400">Tip: highlight any passage to pass it as context to the agent.</div>
               {(content?.pages || []).map((pg) => (
                 <article
                   key={pg.page}
                   onClick={() => onUpdateViewport({ page: pg.page })}
                   className="rounded-xl border border-zinc-800 bg-zinc-900/60 p-5"
                 >
-                  <div className="mono mb-2 text-xs text-zinc-400">第 {pg.page} 页</div>
+                  <div className="mono mb-2 text-xs text-zinc-400">Page {pg.page}</div>
                   <div className="whitespace-pre-wrap text-base leading-relaxed text-zinc-100">{pg.text}</div>
                 </article>
               ))}
@@ -135,7 +135,7 @@ export function PapersView({ papers, viewport, onUpdateViewport, onRefreshAssets
 
         <div className="overflow-y-auto p-5 lg:col-span-5">
           <div className="mb-3 flex items-center justify-between">
-            <h3 className="text-sm font-semibold text-violet-300">具身论文结构化卡片 ({card.template || "VLA"})</h3>
+            <h3 className="text-sm font-semibold text-violet-300">Robotics Paper Card ({card.template || "VLA"})</h3>
             <span className="mono text-xs text-zinc-400">{card.arxiv_id || ""}</span>
           </div>
           <div className="space-y-3">

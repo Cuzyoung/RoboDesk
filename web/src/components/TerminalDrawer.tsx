@@ -46,7 +46,7 @@ export function TerminalDrawer({ height, projectId, projectTitle, projectDir, on
       term.focus();
     };
     ws.onmessage = (ev) => term.write(ev.data);
-    ws.onclose = () => { setStatus("closed"); term.writeln("\r\n\x1b[90m[终端已断开，点击右上角「重连」恢复]\x1b[0m"); };
+    ws.onclose = () => { setStatus("closed"); term.writeln("\r\n\x1b[90m[Terminal disconnected — click Reconnect to resume]\x1b[0m"); };
     const sub = term.onData((data) => { if (ws.readyState === WebSocket.OPEN) ws.send(data); });
 
     const ro = new ResizeObserver(() => {
@@ -70,15 +70,15 @@ export function TerminalDrawer({ height, projectId, projectTitle, projectDir, on
       <div className="flex items-center justify-between border-b border-zinc-800/80 bg-zinc-900/80 px-3 py-1.5 text-xs">
         <div className="flex min-w-0 items-center gap-2 text-zinc-300">
           <TerminalSquare className="h-3.5 w-3.5 shrink-0 text-sky-400" />
-          <span className="font-semibold">本机终端</span>
+          <span className="font-semibold">Terminal</span>
           <span className={`h-2 w-2 rounded-full ${status === "open" ? "bg-emerald-400" : status === "connecting" ? "bg-amber-400" : "bg-zinc-500"}`} />
           <span className="mono truncate text-zinc-400">{projectDir || projectTitle || "~"}</span>
         </div>
         <div className="flex items-center gap-1.5">
-          <button onClick={() => setSeq((s) => s + 1)} className="inline-flex items-center gap-1 rounded px-2 py-0.5 text-zinc-300 hover:bg-zinc-800" title="重新连接终端">
-            <RotateCw className="h-3 w-3" /> 重连
+          <button onClick={() => setSeq((s) => s + 1)} className="inline-flex items-center gap-1 rounded px-2 py-0.5 text-zinc-300 hover:bg-zinc-800" title="Reconnect shell">
+            <RotateCw className="h-3 w-3" /> Reconnect
           </button>
-          <button onClick={onClose} className="rounded p-1 text-zinc-400 hover:bg-zinc-800 hover:text-white" title="收起终端 (Ctrl + `)">
+          <button onClick={onClose} className="rounded p-1 text-zinc-400 hover:bg-zinc-800 hover:text-white" title="Hide terminal (Ctrl + `)">
             <X className="h-3.5 w-3.5" />
           </button>
         </div>

@@ -227,13 +227,13 @@ class RoboticsAgent:
         """Stream a real multi-turn research turn through Codex CLI with native MCP & code-enforced safety."""
         codex_bin = shutil.which("codex")
         if not codex_bin:
-            yield {"type": "delta", "text": "未在本机找到 `codex` 命令，请在设置中切换其他模型或安装 Codex CLI。"}
+            yield {"type": "delta", "text": "`codex` CLI was not found on PATH. Install Codex CLI or switch model providers in Settings."}
             return
 
         sess = self.db.get_session(session_id) or {}
         thread_id = sess.get("external_thread_id")
         hits_block = "\n".join(
-            f"- [{h['domain']}] {h['title']}: {h['content']}" + (f" (已验证解法: {h['fix']})" if h.get("fix") else "")
+            f"- [{h['domain']}] {h['title']}: {h['content']}" + (f" (Verified fix: {h['fix']})" if h.get("fix") else "")
             for h in memory_hits
         )
 
@@ -351,7 +351,7 @@ class RoboticsAgent:
             err = (await proc.stderr.read()).decode("utf-8", errors="replace").strip()
             yield {
                 "type": "delta",
-                "text": f"Codex 执行未返回内容 (exit={rc})。\n```text\n{err[-1200:] or '请检查本机 codex 登录状态与网络'}\n```",
+                "text": f"Codex returned no output (exit={rc}).\n```text\n{err[-1200:] or 'Check your local codex login status and network connection.'}\n```",
             }
 
     async def stream_turn(
@@ -425,23 +425,23 @@ class RoboticsAgent:
         """Offline fallback executing real workspace tools when no Codex CLI or API key is configured."""
         low, view, parts = prompt.lower(), viewport.get("view", "chat"), []
         ds_id = viewport.get("datasetId")
-        if not ds_id and any(k in low for k in ("data", "dataset", "episode", "轨迹", "数据", "异常", "spike", "速度", "质检", "结构", "格式", "manimux")):
+        if not ds_id and any(k in low for k in ("data", "dataset", "episode", "traj", "spike", "vel", "audit", "format", "structure", "manimux")):
             ds = self.db.list_assets(kind="dataset", limit=1)
             ds_id = ds[0]["id"] if ds else None
 
-        if ds_id and any(k in low for k in ("结构", "格式", "探查", "里面", "有什么", "manimux", "format", "structure", "inspect")):
+        if ds_id and any(k in low for k in ("format", "structure", "inspect", "schema", "manimux")):
             code = (
                 "import os\nfrom collections import Counter\nfrom pathlib import Path\n"
                 "r=Path(os.environ['TARGET_ASSET_PATH']); fs=[p for p in r.rglob('*') if p.is_file() and not any(x.startswith('.') for x in p.parts)]\n"
-                "print(f'目录: {r}\\n文件总数: {len(fs)} | 格式: {dict(Counter(p.suffix.lower() or \"(none)\" for p in fs).most_common(10))}')\n"
+                "print(f'Dir: {r}\\nFiles: {len(fs)} | Extensions: {dict(Counter(p.suffix.lower() or \"(none)\" for p in fs).most_common(10))}')\n"
                 "for p in sorted(fs)[:15]: print(f'  - {p.relative_to(r)} ({p.stat().st_size/1024:.1f} KB)')\n"
             )
-            yield {"type": "tool_start", "name": "run_python_analysis", "args": {"title": "数据集结构探查"}}
-            res = self.execute_tool("run_python_analysis", {"title": "数据集结构探查", "code": code, "target_asset_id": ds_id}, ui_actions)
+            yield {"type": "tool_start", "name": "run_python_analysis", "args": {"title": "Dataset Structure Inspection"}}
+            res = self.execute_tool("run_python_analysis", {"title": "Dataset Structure Inspection", "code": code, "target_asset_id": ds_id}, ui_actions)
             tool_calls_log.append({"name": "run_python_analysis", "result": res})
             yield {"type": "tool_result", "name": "run_python_analysis", "result": res}
-            parts.append(f"已扫描数据集目录结构：\n```text\n{(res.get('stdout') or '').strip()}\n```\n")
-        elif ds_id and any(k in low for k in ("audit", "质检", "异常", "fail", "失败", "spike", "速度", "analyze", "分析", "统计", "轨迹")):
+            parts.append(f"Scanned dataset layout:\n```text\n{(res.get('stdout') or '').strip()}\n```\n")
+        elif ds_id and any(k in low for k in ("audit", "anomaly", "fail", "spike", "vel", "analyze", "stat", "traj")):
             yield {"type": "tool_start", "name": "dataset_quality_audit", "args": {"dataset_id": ds_id}}
             run = self.workflows.run("dataset_quality_audit", ds_id)
             issues = (run.get("result") or {}).get("issues") or []
@@ -457,7 +457,7 @@ class RoboticsAgent:
             py_res = self.execute_tool("run_python_analysis", {"title": "Episode Velocity Summary", "code": code, "target_asset_id": ds_id}, ui_actions)
             tool_calls_log.append({"name": "run_python_analysis", "result": py_res})
             yield {"type": "tool_result", "name": "run_python_analysis", "result": py_res}
-            parts.append(f"已完成质量体检与 Python 速度统计，检测到 **{len(issues)} 处异常**：\n")
+            parts.append(f"Completed quality audit and velocity stats. Found **{len(issues)} issue(s)**:\n")
             for it in issues[:6]:
                 parts.append(f"- **{it['episode_id']}** (`{it['kind']}`): {it['detail']}\n")
             first_timed = next((i for i in issues if "time_sec" in i), None)
@@ -466,8 +466,8 @@ class RoboticsAgent:
                 ui_actions.append(act)
                 yield {"type": "ui_action", "ui_action": act}
             if py_res.get("stdout"):
-                parts.append(f"\n**Python 统计结果**（Artifact `{py_res['artifact_id']}`）：\n```text\n{py_res['stdout'].strip()}\n```\n")
-        elif view == "code" or any(k in low for k in ("code", "repo", "policy", "代码", "数据流", "架构")):
+                parts.append(f"\n**Python Output** (Artifact `{py_res['artifact_id']}`):\n```text\n{py_res['stdout'].strip()}\n```\n")
+        elif view == "code" or any(k in low for k in ("code", "repo", "policy", "dataflow", "arch")):
             repo_id = viewport.get("repoId") or (self.db.list_assets(kind="repo", limit=1) or [{}])[0].get("id")
             repo = self.db.get_asset(repo_id) if repo_id else None
             path = resolve_local_uri(repo["uri"]) if repo else None
@@ -476,27 +476,27 @@ class RoboticsAgent:
                 tool_calls_log.append({"name": "code_outline", "result": outline})
                 if viewport.get("filePath"):
                     syms = ", ".join(f"`{s['name']}` (L{s['line']})" for s in outline.get("symbols", []))
-                    parts.append(f"文件 `{viewport['filePath']}` 符号：{syms or '无'}\n")
+                    parts.append(f"Symbols in `{viewport['filePath']}`: {syms or 'none'}\n")
                 else:
-                    parts.append(f"已扫描仓库 **{repo['title']}**（{outline.get('file_count', 0)} 个文件）：\n")
+                    parts.append(f"Indexed repo **{repo['title']}** ({outline.get('file_count', 0)} files):\n")
                     for role, files in outline.get("robotics_map", {}).items():
                         if files:
                             parts.append(f"- **{role}**: {', '.join(f'`{f}`' for f in files[:6])}\n")
-        elif view == "papers" or any(k in low for k in ("paper", "论文", "backbone", "vla", "limitation")):
+        elif view == "papers" or any(k in low for k in ("paper", "backbone", "vla", "limitation")):
             pid = viewport.get("paperId") or (self.db.list_assets(kind="paper", limit=1) or [{}])[0].get("id")
             if pid:
                 res = self.execute_tool("read_paper_pages", {"paper_id": pid, "start_page": 1, "end_page": 2}, ui_actions)
                 card = (res.get("card") or {}).get("fields") or {}
-                parts.append(f"论文 **{res.get('title', '')}** 核心要点：\n")
+                parts.append(f"Key highlights for **{res.get('title', '')}**:\n")
                 for k in ("backbone", "action_space", "action_horizon", "embodiment", "limitations"):
                     if card.get(k):
                         parts.append(f"- **{k}**: {card[k]}\n")
         else:
             hits = self.db.search_assets(prompt, limit=5)
-            parts.append("当前为离线本地模式。工作区相关资产：\n")
+            parts.append("Offline local mode. Matching workspace assets:\n")
             for a in hits:
                 parts.append(f"- `[{a['kind']}]` **{a['title']}** (`@{a['id']}`)\n")
-            parts.append("\n点右上角「设置」切换到 **Codex CLI** 或填入模型 API 即可开启完整科研对话。")
+            parts.append("\nOpen **Settings** to connect **Codex CLI** or an API provider for full research chat.")
 
         text = "".join(parts)
         for i in range(0, len(text), 32):
