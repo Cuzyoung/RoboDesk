@@ -214,29 +214,9 @@ class RoboticsAgent:
 
         return {"error": f"Unknown tool: {name}"}
 
-    async def _run_codex_cli(
-        self,
-        cfg: AppConfig,
-        session_id: str,
-        user_message: str,
-        viewport: dict[str, Any],
-        memory_hits: list[dict[str, Any]],
-        tool_calls_log: list[dict[str, Any]],
-        ui_actions: list[dict[str, Any]],
-    ) -> AsyncIterator[dict[str, Any]]:
-        """Stream a real multi-turn research turn through Codex CLI with native MCP & code-enforced safety."""
-        codex_bin = shutil.which("codex")
-        if not codex_bin:
-            yield {"type": "delta", "text": "`codex` CLI was not found on PATH. Install Codex CLI or switch model providers in Settings."}
-            return
-
+    def _cli_context(self, cfg: AppConfig, session_id: str, user_message: str, viewport: dict[str, Any], memory_hits: list[dict[str, Any]]) -> tuple[dict[str, Any], Path, str | None, str, str]:
         sess = self.db.get_session(session_id) or {}
-        thread_id = sess.get("external_thread_id")
-        hits_block = "\n".join(
-            f"- [{h['domain']}] {h['title']}: {h['content']}" + (f" (Verified fix: {h['fix']})" if h.get("fix") else "")
-            for h in memory_hits
-        )
-
+        hits_block = "\n".join(f"- [{h['domain']}] {h['title']}: {h['content']}" + (f" (Verified fix: {h['fix']})" if h.get("fix") else "") for h in memory_hits)
         proj_cwd = Path.home()
         proj_id = viewport.get("projectId") or sess.get("project_id")
         if proj_id:
@@ -244,50 +224,42 @@ class RoboticsAgent:
             p_dir = resolve_local_uri(proj.get("uri")) if proj else None
             if p_dir and p_dir.exists() and p_dir.is_dir():
                 proj_cwd = p_dir
+        assets = self.db.list_assets(project_id=proj_id, limit=30) if proj_id else self.db.list_assets(limit=30)
+        asset_lines = "\n".join(f"- [{a['kind']}] {a['title']} (id={a['id']}, uri={a.get('uri') or 'n/a'})" for a in assets)
+        agents_md = (proj_cwd / "AGENTS.md").read_text(encoding="utf-8", errors="replace")[:2000] if (proj_cwd / "AGENTS.md").is_file() and not is_within_framework(proj_cwd) else ""
+        preamble = (
+            f"{self.assemble_system_prompt(user_message, viewport, cfg)}\n"
+            f"## Recalled Personal Robotics Priors (Matched This Turn)\n{hits_block or '(none)'}\n\n"
+            f"## Active Project Working Directory\n{proj_cwd} (project_id={proj_id or 'none'})\n\n"
+            + (f"## Project AGENTS.md\n{agents_md}\n\n" if agents_md else "")
+            + f"## Registered RoboDesk Assets\n{asset_lines or '(none yet)'}\n\n## User Message\n{user_message}"
+        )
+        return sess, proj_cwd, proj_id, hits_block, preamble
 
-        # Code-enforced trust boundary: NEVER allow write sandbox inside RoboDesk framework source
-        sandbox_mode = cfg.model.codex_sandbox or "read-only"
-        if is_within_framework(proj_cwd):
-            sandbox_mode = "read-only"
-
+    async def _run_codex_cli(
+        self, cfg: AppConfig, session_id: str, user_message: str, viewport: dict[str, Any],
+        memory_hits: list[dict[str, Any]], tool_calls_log: list[dict[str, Any]], ui_actions: list[dict[str, Any]],
+    ) -> AsyncIterator[dict[str, Any]]:
+        """Stream a real multi-turn research turn through Codex CLI with effort, native MCP & safety."""
+        codex_bin = shutil.which("codex")
+        if not codex_bin:
+            yield {"type": "delta", "text": "`codex` CLI was not found on PATH. Install Codex CLI or switch model providers in Settings."}
+            return
+        sess, proj_cwd, _, hits_block, preamble = self._cli_context(cfg, session_id, user_message, viewport, memory_hits)
+        raw_tid = sess.get("external_thread_id") or ""
+        thread_id = raw_tid[6:] if raw_tid.startswith("codex:") else ("" if raw_tid.startswith("claude:") else raw_tid)
+        sandbox_mode = "read-only" if is_within_framework(proj_cwd) else (cfg.model.codex_sandbox or "read-only")
         mcp_url = os.environ.get("ROBODOSK_MCP_URL", "")
-        mcp_flag = ["-c", f'mcp_servers.robodesk.url="{mcp_url}"'] if mcp_url else []
-
+        extra_flags = (["-c", f'mcp_servers.robodesk.url="{mcp_url}"'] if mcp_url else []) + (["-c", f'model_reasoning_effort="{cfg.model.reasoning_effort}"'] if cfg.model.reasoning_effort else [])
+        if cfg.model.model and cfg.model.model not in ("gpt-4o-mini", "gpt-4o"):
+            extra_flags.extend(["-m", cfg.model.model])
         if not thread_id:
-            assets = self.db.list_assets(project_id=proj_id, limit=30) if proj_id else self.db.list_assets(limit=30)
-            asset_lines = "\n".join(
-                f"- [{a['kind']}] {a['title']} (id={a['id']}, uri={a.get('uri') or 'n/a'})"
-                for a in assets
-            )
-            # Standard AGENTS.md project protocol (read-only, bounded)
-            agents_md = ""
-            if (proj_cwd / "AGENTS.md").is_file() and not is_within_framework(proj_cwd):
-                agents_md = (proj_cwd / "AGENTS.md").read_text(encoding="utf-8", errors="replace")[:2000]
-
-            preamble = (
-                f"{self.assemble_system_prompt(user_message, viewport, cfg)}\n"
-                f"## Recalled Personal Robotics Priors (Matched This Turn)\n{hits_block or '(none)'}\n\n"
-                f"## Active Project Working Directory\n{proj_cwd} (project_id={proj_id or 'none'})\n\n"
-                + (f"## Project AGENTS.md\n{agents_md}\n\n" if agents_md else "")
-                + f"## Registered RoboDesk Assets\n{asset_lines or '(none yet)'}\n\n"
-                f"## User Message\n{user_message}"
-            )
-            cmd = [
-                codex_bin, "exec", "--json", "--skip-git-repo-check",
-                "-s", sandbox_mode, "-C", str(proj_cwd), *mcp_flag,
-            ]
-            if cfg.model.model and cfg.model.model not in ("gpt-4o-mini", "gpt-4o"):
-                cmd.extend(["-m", cfg.model.model])
-            cmd.append("-")
+            cmd = [codex_bin, "exec", "--json", "--skip-git-repo-check", "-s", sandbox_mode, "-C", str(proj_cwd), *extra_flags, "-"]
             prompt_payload = preamble
         else:
-            vp_str = json.dumps(viewport or {}, ensure_ascii=False)
             hit_hdr = f"\n[Recalled Priors]\n{hits_block}\n" if hits_block else ""
-            prompt_payload = f"[RoboDesk Viewport: {vp_str}]{hit_hdr}\n{user_message}"
-            cmd = [codex_bin, "exec", "resume", "--json", "--skip-git-repo-check", *mcp_flag]
-            if cfg.model.model and cfg.model.model not in ("gpt-4o-mini", "gpt-4o"):
-                cmd.extend(["-m", cfg.model.model])
-            cmd.extend([thread_id, "-"])
+            prompt_payload = f"[RoboDesk Viewport: {json.dumps(viewport or {}, ensure_ascii=False)}]{hit_hdr}\n{user_message}"
+            cmd = [codex_bin, "exec", "resume", "--json", "--skip-git-repo-check", *extra_flags, thread_id, "-"]
 
         proc = await asyncio.create_subprocess_exec(
             *cmd,
@@ -315,7 +287,7 @@ class RoboticsAgent:
             etype = ev.get("type")
             if etype == "thread.started" and ev.get("thread_id"):
                 new_title = user_message.strip().splitlines()[0][:40] if not thread_id else None
-                self.db.set_session_thread(session_id, ev["thread_id"], title=new_title)
+                self.db.set_session_thread(session_id, f"codex:{ev['thread_id']}", title=new_title)
             elif etype == "item.started":
                 item = ev.get("item") or {}
                 itype = item.get("type", "")
@@ -354,6 +326,73 @@ class RoboticsAgent:
                 "text": f"Codex returned no output (exit={rc}).\n```text\n{err[-1200:] or 'Check your local codex login status and network connection.'}\n```",
             }
 
+    async def _run_claude_cli(
+        self, cfg: AppConfig, session_id: str, user_message: str, viewport: dict[str, Any],
+        memory_hits: list[dict[str, Any]], tool_calls_log: list[dict[str, Any]], ui_actions: list[dict[str, Any]],
+    ) -> AsyncIterator[dict[str, Any]]:
+        """Stream a multi-turn research turn through local Claude Code CLI with effort & MCP."""
+        claude_bin = shutil.which("claude")
+        if not claude_bin:
+            yield {"type": "delta", "text": "`claude` CLI was not found on PATH. Install Claude Code or switch CLI in the composer bar."}
+            return
+        sess, proj_cwd, _, hits_block, preamble = self._cli_context(cfg, session_id, user_message, viewport, memory_hits)
+        raw_tid = sess.get("external_thread_id") or ""
+        claude_sid = raw_tid[7:] if raw_tid.startswith("claude:") else ""
+        perm = "plan" if (is_within_framework(proj_cwd) or cfg.model.codex_sandbox == "read-only") else "acceptEdits"
+        cmd = [claude_bin, "-p", "--verbose", "--output-format", "stream-json", "--permission-mode", perm]
+        if cfg.model.model:
+            cmd.extend(["--model", cfg.model.model])
+        if cfg.model.reasoning_effort:
+            cmd.extend(["--effort", cfg.model.reasoning_effort])
+        mcp_url = os.environ.get("ROBODOSK_MCP_URL", "")
+        if mcp_url:
+            cmd.extend(["--mcp-config", json.dumps({"mcpServers": {"robodesk": {"type": "http", "url": mcp_url}}})])
+        if claude_sid:
+            cmd.extend(["--resume", claude_sid])
+            hit_hdr = f"\n[Recalled Priors]\n{hits_block}\n" if hits_block else ""
+            prompt_payload = f"[RoboDesk Viewport: {json.dumps(viewport or {}, ensure_ascii=False)}]{hit_hdr}\n{user_message}"
+        else:
+            prompt_payload = preamble
+        proc = await asyncio.create_subprocess_exec(*cmd, cwd=str(proj_cwd), stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE)
+        assert proc.stdin and proc.stdout and proc.stderr
+        proc.stdin.write(prompt_payload.encode("utf-8"))
+        await proc.stdin.drain()
+        proc.stdin.close()
+        got_reply = False
+        while raw_line := await proc.stdout.readline():
+            line = raw_line.decode("utf-8", errors="replace").strip()
+            if not line.startswith("{"):
+                continue
+            try:
+                ev = json.loads(line)
+            except json.JSONDecodeError:
+                continue
+            if ev.get("session_id") and not claude_sid:
+                claude_sid = str(ev["session_id"])
+                self.db.set_session_thread(session_id, f"claude:{claude_sid}", title=user_message.strip().splitlines()[0][:40])
+            if ev.get("type") == "assistant":
+                for blk in ((ev.get("message") or {}).get("content") or []):
+                    if blk.get("type") == "tool_use":
+                        tname = str(blk.get("name") or "tool")
+                        tool_calls_log.append({"name": f"claude:{tname}", "result": {}})
+                        yield {"type": "tool_start", "name": f"claude:{tname}", "args": {}}
+                    elif blk.get("type") == "text" and blk.get("text"):
+                        got_reply = True
+                        txt = str(blk["text"])
+                        for i in range(0, len(txt), 40):
+                            yield {"type": "delta", "text": txt[i : i + 40]}
+                if self.mcp_server:
+                    for act in self.mcp_server.drain_ui_actions():
+                        ui_actions.append(act)
+                        yield {"type": "ui_action", "ui_action": act}
+            elif ev.get("type") == "result" and ev.get("result") and not got_reply:
+                got_reply = True
+                yield {"type": "delta", "text": str(ev["result"])}
+        rc = await proc.wait()
+        if not got_reply:
+            err = (await proc.stderr.read()).decode("utf-8", errors="replace").strip()
+            yield {"type": "delta", "text": f"Claude CLI returned no output (exit={rc}).\n```text\n{err[-1200:] or 'Check your local claude login status and network.'}\n```"}
+
     async def stream_turn(
         self, session_id: str, user_message: str, viewport: dict[str, Any]
     ) -> AsyncIterator[dict[str, Any]]:
@@ -376,11 +415,12 @@ class RoboticsAgent:
         chunks: list[str] = []
 
         if cfg.model.provider == "codex_cli":
-            async for ev in self._run_codex_cli(
-                cfg, session_id, user_message, viewport, memory_hits, tool_calls_log, ui_actions
-            ):
-                if ev["type"] == "delta":
-                    chunks.append(ev["text"])
+            async for ev in self._run_codex_cli(cfg, session_id, user_message, viewport, memory_hits, tool_calls_log, ui_actions):
+                if ev["type"] == "delta": chunks.append(ev["text"])
+                yield ev
+        elif cfg.model.provider == "claude_cli":
+            async for ev in self._run_claude_cli(cfg, session_id, user_message, viewport, memory_hits, tool_calls_log, ui_actions):
+                if ev["type"] == "delta": chunks.append(ev["text"])
                 yield ev
         elif cfg.model.provider != "local_heuristic" and (
             cfg.model.provider == "ollama" or bool(cfg.model.api_key)

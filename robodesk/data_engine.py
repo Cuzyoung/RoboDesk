@@ -208,118 +208,59 @@ class GenericDirAdapter:
         return 0.0
 
     def _episode_summary(self, root: Path, entry: Path) -> dict[str, Any]:
-        ep_id = self._ep_id(root, entry)
-        meta: dict[str, Any] = {}
+        ep_id, meta = self._ep_id(root, entry), {}
         if entry.is_dir() and (entry / "meta.json").exists():
-            try:
-                meta = json.loads((entry / "meta.json").read_text(encoding="utf-8"))
-            except Exception:
-                meta = {}
+            try: meta = json.loads((entry / "meta.json").read_text(encoding="utf-8"))
+            except Exception: meta = {}
         ts, channels = _load_table_signals(entry)
-        media_files = (
-            sorted(p for p in entry.iterdir() if p.is_file() and p.suffix.lower() in MEDIA_EXTS)
-            if entry.is_dir()
-            else ([entry] if entry.suffix.lower() in MEDIA_EXTS else [])
-        )
+        media_files = sorted(p for p in entry.iterdir() if p.is_file() and p.suffix.lower() in MEDIA_EXTS) if entry.is_dir() else ([entry] if entry.suffix.lower() in MEDIA_EXTS else [])
         cameras = [p.stem for p in media_files]
-        camera_meta = [
-            {"name": p.stem, "filename": p.name, "is_video": p.suffix.lower() in VIDEO_EXTS}
-            for p in media_files
-        ]
-        extra_files = (
-            [p.name for p in sorted(entry.iterdir()) if p.is_file()][:20]
-            if entry.is_dir()
-            else [entry.name]
-        )
+        camera_meta = [{"name": p.stem, "filename": p.name, "is_video": p.suffix.lower() in VIDEO_EXTS} for p in media_files]
+        extra_files = [p.name for p in sorted(entry.iterdir()) if p.is_file()][:20] if entry.is_dir() else [entry.name]
         duration = float(ts[-1] - ts[0]) if len(ts) >= 2 else 0.0
         fps = round(float((len(ts) - 1) / duration), 1) if duration > 0 else 0.0
         return {
-            "id": ep_id,
-            "label": meta.get("label") or ep_id.replace("__", " / "),
-            "task": meta.get("task") or "",
-            "success": meta.get("success"),
-            "notes": meta.get("notes") or (f"{len(extra_files)} files" if not channels else ""),
-            "num_steps": int(len(ts)),
-            "duration_sec": round(duration, 3),
-            "fps": fps,
-            "channels": sorted(channels.keys()),
-            "cameras": cameras,
-            "camera_meta": camera_meta,
-            "files": extra_files,
+            "id": ep_id, "label": meta.get("label") or ep_id.replace("__", " / "), "task": meta.get("task") or "",
+            "success": meta.get("success"), "notes": meta.get("notes") or (f"{len(extra_files)} files" if not channels else ""),
+            "num_steps": int(len(ts)), "duration_sec": round(duration, 3), "fps": fps,
+            "channels": sorted(channels.keys()), "cameras": cameras, "camera_meta": camera_meta, "files": extra_files,
         }
 
     def inspect(self, path: Path) -> dict[str, Any]:
         eps = self._find_episode_dirs(path)
         sample = [self._episode_summary(path, e) for e in eps[:20]]
-        all_channels = sorted({c for e in sample for c in e["channels"]})
-        all_cameras = sorted({c for e in sample for c in e["cameras"]})
-        total_dur = round(sum(e["duration_sec"] for e in sample), 2)
-        fps = sample[0]["fps"] if sample else 0.0
         card_file = path / "dataset_card.yaml"
         card = yaml.safe_load(card_file.read_text(encoding="utf-8")) if card_file.exists() else {}
         return {
-            "adapter": self.name,
-            "episode_count": len(eps),
-            "sample_duration_sec": total_dur,
-            "estimated_fps": fps,
-            "channels": all_channels,
-            "cameras": all_cameras,
+            "adapter": self.name, "episode_count": len(eps),
+            "sample_duration_sec": round(sum(e["duration_sec"] for e in sample), 2),
+            "estimated_fps": sample[0]["fps"] if sample else 0.0,
+            "channels": sorted({c for e in sample for c in e["channels"]}),
+            "cameras": sorted({c for e in sample for c in e["cameras"]}),
             "card": card or {},
         }
 
-    def list_episodes(
-        self, path: Path, limit: int = 200, offset: int = 0
-    ) -> list[dict[str, Any]]:
-        eps = self._find_episode_dirs(path)[offset : offset + limit]
-        return [self._episode_summary(path, e) for e in eps]
+    def list_episodes(self, path: Path, limit: int = 200, offset: int = 0) -> list[dict[str, Any]]:
+        return [self._episode_summary(path, e) for e in self._find_episode_dirs(path)[offset : offset + limit]]
 
-    def get_signals(
-        self,
-        path: Path,
-        episode_id: str,
-        keys: list[str] | None = None,
-        t_start: float | None = None,
-        t_end: float | None = None,
-        max_points: int = 1200,
-    ) -> dict[str, Any]:
-        ep_map = {self._ep_id(path, e): e for e in self._find_episode_dirs(path)}
-        ep_dir = ep_map.get(episode_id)
+    def get_signals(self, path: Path, episode_id: str, keys: list[str] | None = None, t_start: float | None = None, t_end: float | None = None, max_points: int = 1200) -> dict[str, Any]:
+        ep_dir = {self._ep_id(path, e): e for e in self._find_episode_dirs(path)}.get(episode_id)
         if not ep_dir:
             raise FileNotFoundError(f"Episode not found: {episode_id}")
         ts, channels = _load_table_signals(ep_dir)
         if len(ts) == 0:
             return {"episode_id": episode_id, "t_min": 0.0, "t_max": 0.0, "series": {}}
-
-        t_min, t_max = float(ts[0]), float(ts[-1])
-        mask = np.ones(len(ts), dtype=bool)
-        if t_start is not None:
-            mask &= ts >= t_start
-        if t_end is not None:
-            mask &= ts <= t_end
-        ts_slice = ts[mask]
-        wanted = keys or list(channels.keys())
-        series: dict[str, dict[str, Any]] = {}
-        for k in wanted:
-            if k not in channels:
-                continue
+        t_min, t_max, mask = float(ts[0]), float(ts[-1]), np.ones(len(ts), dtype=bool)
+        if t_start is not None: mask &= ts >= t_start
+        if t_end is not None: mask &= ts <= t_end
+        ts_slice, series = ts[mask], {}
+        for k in (keys or list(channels.keys())):
+            if k not in channels: continue
             vals = channels[k][mask]
             finite = vals[np.isfinite(vals)]
             dx, dy = lttb_downsample(ts_slice, np.nan_to_num(vals, nan=0.0), max_points)
-            series[k] = {
-                "t": dx,
-                "v": dy,
-                "raw_count": int(len(vals)),
-                "min": round(float(np.min(finite)), 5) if len(finite) else 0.0,
-                "max": round(float(np.max(finite)), 5) if len(finite) else 0.0,
-                "mean": round(float(np.mean(finite)), 5) if len(finite) else 0.0,
-            }
-        return {
-            "episode_id": episode_id,
-            "t_min": round(t_min, 5),
-            "t_max": round(t_max, 5),
-            "total_steps": int(len(ts)),
-            "series": series,
-        }
+            series[k] = {"t": dx, "v": dy, "raw_count": int(len(vals)), "min": round(float(np.min(finite)), 5) if len(finite) else 0.0, "max": round(float(np.max(finite)), 5) if len(finite) else 0.0, "mean": round(float(np.mean(finite)), 5) if len(finite) else 0.0}
+        return {"episode_id": episode_id, "t_min": round(t_min, 5), "t_max": round(t_max, 5), "total_steps": int(len(ts)), "series": series}
 
     def get_media_path(self, path: Path, episode_id: str, camera: str) -> Path | None:
         ep_map = {self._ep_id(path, e): e for e in self._find_episode_dirs(path)}
@@ -355,16 +296,9 @@ class Hdf5Adapter:
 
     def inspect(self, path: Path) -> dict[str, Any]:
         files = self._list_h5(path)
-        info: dict[str, Any] = {
-            "adapter": self.name,
-            "episode_count": len(files),
-            "channels": [],
-            "cameras": [],
-            "card": {},
-        }
+        info: dict[str, Any] = {"adapter": self.name, "episode_count": len(files), "channels": [], "cameras": [], "card": {}}
         try:
             import h5py  # type: ignore
-
             if files:
                 with h5py.File(files[0], "r") as f:
                     keys: list[str] = []
@@ -376,32 +310,9 @@ class Hdf5Adapter:
         return info
 
     def list_episodes(self, path: Path, limit: int = 200, offset: int = 0) -> list[dict[str, Any]]:
-        files = self._list_h5(path)[offset : offset + limit]
-        return [
-            {
-                "id": f.stem,
-                "label": f.name,
-                "task": "",
-                "success": None,
-                "notes": f"{round(f.stat().st_size / 1e6, 2)} MB",
-                "num_steps": 0,
-                "duration_sec": 0.0,
-                "fps": 0.0,
-                "channels": [],
-                "cameras": [],
-            }
-            for f in files
-        ]
+        return [{"id": f.stem, "label": f.name, "task": "", "success": None, "notes": f"{round(f.stat().st_size / 1e6, 2)} MB", "num_steps": 0, "duration_sec": 0.0, "fps": 0.0, "channels": [], "cameras": []} for f in self._list_h5(path)[offset : offset + limit]]
 
-    def get_signals(
-        self,
-        path: Path,
-        episode_id: str,
-        keys: list[str] | None = None,
-        t_start: float | None = None,
-        t_end: float | None = None,
-        max_points: int = 1200,
-    ) -> dict[str, Any]:
+    def get_signals(self, path: Path, episode_id: str, keys: list[str] | None = None, t_start: float | None = None, t_end: float | None = None, max_points: int = 1200) -> dict[str, Any]:
         try:
             import h5py  # type: ignore
         except ImportError as exc:

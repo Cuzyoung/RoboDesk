@@ -30,7 +30,11 @@ def test_full_workbench_api(tmp_path: Path) -> None:
     assert "generic_dir" in h["adapters"]
     assert h["skills_count"] >= 1
     cfg = client.get("/api/config").json()
-    assert "codex_available" in cfg["model"]
+    assert "codex_available" in cfg["model"] and "claude_available" in cfg["model"]
+    assert "codex_cli" in cfg["cli"] and "claude_cli" in cfg["cli"]
+    assert any(c["cmd"] == "/effort" for c in cfg["cli"]["codex_cli"]["commands"])
+    upd_cfg = client.put("/api/config", json={"model": {"reasoning_effort": "high"}}).json()
+    assert upd_cfg["model"]["reasoning_effort"] == "high"
 
     fs = client.get("/api/fs/browse", params={"path": str(tmp_path)}).json()
     assert fs["current"] == str(tmp_path.resolve())

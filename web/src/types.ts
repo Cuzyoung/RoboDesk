@@ -135,21 +135,40 @@ export interface SkillInfo {
   tags: string[];
 }
 
+export interface CliSlashCmd {
+  cmd: string;
+  args: string;
+  desc: string;
+  kind: "local" | "prompt";
+}
+
+export interface CliProfile {
+  available: boolean;
+  default_model: string;
+  default_effort: string;
+  models: string[];
+  efforts: string[];
+  commands: CliSlashCmd[];
+}
+
 export interface PublicConfig {
   workspace_name: string;
   workspace_root: string;
   research_directions: string[];
   editor_command: string;
   model: {
-    provider: "codex_cli" | "local_heuristic" | "openai" | "anthropic" | "gemini" | "ollama";
+    provider: "codex_cli" | "claude_cli" | "local_heuristic" | "openai" | "anthropic" | "gemini" | "ollama";
     base_url: string;
     model: string;
+    reasoning_effort?: string;
     temperature: number;
     codex_sandbox?: "read-only" | "workspace-write" | "danger-full-access";
     codex_available?: boolean;
+    claude_available?: boolean;
     has_api_key: boolean;
     api_key_preview: string;
   };
+  cli?: Record<string, CliProfile>;
   consolidator?: {
     enabled: boolean;
     idle_minutes: number;

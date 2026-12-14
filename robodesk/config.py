@@ -4,25 +4,31 @@ from __future__ import annotations
 
 import os
 import shutil
+import tomllib
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 from urllib.parse import unquote, urlparse
 
 import yaml
 from pydantic import BaseModel, Field
 
-ProviderKind = Literal["codex_cli", "local_heuristic", "openai", "anthropic", "gemini", "ollama"]
+ProviderKind = Literal["codex_cli", "claude_cli", "local_heuristic", "openai", "anthropic", "gemini", "ollama"]
 
 
 def has_codex_cli() -> bool:
     return shutil.which("codex") is not None
 
 
+def has_claude_cli() -> bool:
+    return shutil.which("claude") is not None
+
+
 class ModelSettings(BaseModel):
-    provider: ProviderKind = "codex_cli" if has_codex_cli() else "local_heuristic"
+    provider: ProviderKind = "codex_cli" if has_codex_cli() else ("claude_cli" if has_claude_cli() else "local_heuristic")
     base_url: str = "https://api.openai.com/v1"
     api_key: str = ""
     model: str = ""
+    reasoning_effort: str = ""
     temperature: float = 0.2
     codex_sandbox: Literal["read-only", "workspace-write", "danger-full-access"] = "read-only"
 
@@ -179,6 +185,59 @@ def save_config(paths: WorkspacePaths, cfg: AppConfig) -> AppConfig:
     return cfg
 
 
+def detect_cli_capabilities() -> dict[str, Any]:
+    """Inspect installed local CLIs (Codex / Claude Code), models, effort levels & native slash commands."""
+    codex_models, codex_default_model, codex_default_effort = [], "", ""
+    codex_toml = Path.home() / ".codex" / "config.toml"
+    if codex_toml.is_file():
+        try:
+            raw = tomllib.loads(codex_toml.read_text(encoding="utf-8"))
+            codex_default_model = str(raw.get("model") or "")
+            codex_default_effort = str(raw.get("model_reasoning_effort") or "")
+            nux = ((raw.get("tui") or {}).get("model_availability_nux") or {})
+            codex_models = list(dict.fromkeys([m for m in [codex_default_model, *nux.keys()] if m]))
+        except Exception:
+            pass
+    claude_cmds = []
+    c_dir = Path.home() / ".claude" / "commands"
+    if c_dir.is_dir():
+        claude_cmds = [{"cmd": f"/{p.stem}", "args": "", "desc": "Local Claude command", "kind": "prompt"} for p in sorted(c_dir.glob("*.md"))[:12]]
+    common = [
+        {"cmd": "/effort", "args": "low|medium|high|xhigh", "desc": "Set reasoning effort", "kind": "local"},
+        {"cmd": "/model", "args": "<model|default>", "desc": "Switch active model", "kind": "local"},
+        {"cmd": "/cli", "args": "codex|claude|api", "desc": "Switch primary CLI / provider", "kind": "local"},
+        {"cmd": "/new", "args": "", "desc": "Start a fresh chat session", "kind": "local"},
+        {"cmd": "/status", "args": "", "desc": "Show active CLI, model, effort & sandbox", "kind": "local"},
+        {"cmd": "/compact", "args": "", "desc": "Consolidate recent chats into memory", "kind": "local"},
+        {"cmd": "/mindmap", "args": "", "desc": "Summarize discussion into a Mind Map", "kind": "prompt"},
+        {"cmd": "/audit", "args": "", "desc": "Audit active dataset for spikes & drops", "kind": "prompt"},
+    ]
+    return {
+        "codex_cli": {
+            "available": has_codex_cli(), "default_model": codex_default_model, "default_effort": codex_default_effort,
+            "models": codex_models, "efforts": ["low", "medium", "high", "xhigh"],
+            "commands": [
+                *common[:2],
+                {"cmd": "/sandbox", "args": "read-only|workspace-write", "desc": "Change Codex sandbox mode", "kind": "local"},
+                {"cmd": "/review", "args": "[focus]", "desc": "Run Codex code review on active repo", "kind": "prompt"},
+                *common[2:],
+            ],
+        },
+        "claude_cli": {
+            "available": has_claude_cli(), "default_model": "sonnet", "default_effort": "high",
+            "models": ["sonnet", "opus", "haiku"], "efforts": ["low", "medium", "high", "xhigh", "max"],
+            "commands": [
+                {"cmd": "/effort", "args": "low|medium|high|xhigh|max", "desc": "Set Claude reasoning effort", "kind": "local"},
+                common[1],
+                {"cmd": "/plan", "args": "<task>", "desc": "Plan in read-only mode before editing", "kind": "prompt"},
+                {"cmd": "/clear", "args": "", "desc": "Start a fresh Claude session", "kind": "local"},
+                *common[2:], *claude_cmds,
+            ],
+        },
+        "api": {"available": True, "default_model": "", "default_effort": "", "models": [], "efforts": [], "commands": common[2:]},
+    }
+
+
 def public_config_dict(cfg: AppConfig) -> dict:
     data = cfg.model_dump()
     for section in ("model", "consolidator"):
@@ -188,4 +247,6 @@ def public_config_dict(cfg: AppConfig) -> dict:
             f"{key[:4]}...{key[-4:]}" if len(key) >= 10 else ("***" if key else "")
         )
     data["model"]["codex_available"] = has_codex_cli()
+    data["model"]["claude_available"] = has_claude_cli()
+    data["cli"] = detect_cli_capabilities()
     return data

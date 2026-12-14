@@ -1,7 +1,7 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { BookMarked, Bot, Brain, Eye, Send, Settings, Star, Terminal, ThumbsDown, ThumbsUp } from "lucide-react";
 import { api } from "../api";
-import type { ChatMessage, MemoryHit, UIAction, ViewportContext } from "../types";
+import type { ChatMessage, CliSlashCmd, MemoryHit, PublicConfig, SkillInfo, UIAction, ViewportContext } from "../types";
 
 interface Props {
   mode: "full" | "side";
@@ -9,10 +9,14 @@ interface Props {
   sessionId?: string;
   sessionTitle?: string;
   viewport: ViewportContext;
+  config: PublicConfig | null;
+  skills: SkillInfo[];
   providerLabel: string;
   isOfflineMode: boolean;
   externalPrompt?: { text: string; seq: number } | null;
   onSessionChange: (id: string) => void;
+  onNewSession: () => Promise<void>;
+  onQuickConfig: (patch: Record<string, any>) => Promise<PublicConfig>;
   onUIAction: (action: UIAction) => void;
   onRefreshAll: () => void;
   onOpenSettings: () => void;
@@ -218,27 +222,47 @@ function MessageRatingBar({ msg, onRated }: { msg: ChatMessage; onRated: (rating
 }
 
 export function AgentPanel({
-  mode,
-  sideWidth = 430,
-  sessionId,
-  sessionTitle,
-  viewport,
-  providerLabel,
-  isOfflineMode,
-  externalPrompt,
-  onSessionChange,
-  onUIAction,
-  onRefreshAll,
-  onOpenSettings,
-  onOpenMind,
+  mode, sideWidth = 430, sessionId, sessionTitle, viewport, config, skills, providerLabel, isOfflineMode,
+  externalPrompt, onSessionChange, onNewSession, onQuickConfig, onUIAction, onRefreshAll, onOpenSettings, onOpenMind,
 }: Props) {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [input, setInput] = useState("");
+  const [slashIdx, setSlashIdx] = useState(0);
+  const [slashNotice, setSlashNotice] = useState("");
   const [streaming, setStreaming] = useState(false);
   const [liveText, setLiveText] = useState("");
   const [liveTools, setLiveTools] = useState<string[]>([]);
   const [liveHits, setLiveHits] = useState<MemoryHit[]>([]);
   const endRef = useRef<HTMLDivElement | null>(null);
+
+  const activeProvider = config?.model.provider || "codex_cli";
+  const cliKey = activeProvider === "codex_cli" || activeProvider === "claude_cli" ? activeProvider : "api";
+  const cliProfile = config?.cli?.[cliKey];
+
+  // Two-level native "/" autocomplete: command list OR argument values (/effort, /model, /sandbox, /cli)
+  const slashItems = useMemo(() => {
+    if (!input.startsWith("/") || input.includes("\n")) return [];
+    const parts = input.slice(1).split(/\s+/);
+    const head = "/" + (parts[0] || "").toLowerCase();
+    const argQ = (parts[1] || "").toLowerCase();
+    if (parts.length >= 2) {
+      let opts: Array<{ label: string; insert: string; desc: string; exec: boolean }> = [];
+      if (head === "/effort") opts = ["default", ...(cliProfile?.efforts || ["low", "medium", "high", "xhigh"])].map((e) => ({ label: e, insert: `/effort ${e}`, desc: `Set reasoning effort to ${e}`, exec: true }));
+      else if (head === "/model") opts = ["default", ...(cliProfile?.models || [])].map((m) => ({ label: m, insert: `/model ${m}`, desc: `Switch active model to ${m}`, exec: true }));
+      else if (head === "/sandbox") opts = ["read-only", "workspace-write", "danger-full-access"].map((s) => ({ label: s, insert: `/sandbox ${s}`, desc: `Set sandbox to ${s}`, exec: true }));
+      else if (head === "/cli") opts = ["codex", "claude", "openai", "ollama"].map((c) => ({ label: c, insert: `/cli ${c}`, desc: `Switch provider to ${c}`, exec: true }));
+      return opts.filter((o) => o.label.toLowerCase().includes(argQ));
+    }
+    const base: CliSlashCmd[] = [
+      ...(cliProfile?.commands || []),
+      ...skills.map((s) => ({ cmd: `/${s.name}`, args: "", desc: s.description.slice(0, 64), kind: "prompt" as const })),
+    ];
+    return base
+      .filter((c) => c.cmd.toLowerCase().includes(head) || c.desc.toLowerCase().includes(head.slice(1)))
+      .map((c) => ({ label: c.args ? `${c.cmd} ${c.args}` : c.cmd, insert: c.args ? `${c.cmd} ` : c.cmd, desc: c.desc, exec: !c.args }));
+  }, [input, cliProfile, skills]);
+
+  useEffect(() => { setSlashIdx(0); }, [slashItems.length, input]);
 
   useEffect(() => {
     if (!sessionId) return;
@@ -249,10 +273,60 @@ export function AgentPanel({
     endRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages, liveText, liveTools]);
 
+  const handleSlashCommand = async (raw: string): Promise<string | null> => {
+    const [cmd, ...rest] = raw.trim().split(/\s+/);
+    const arg = rest.join(" ").trim();
+    const low = cmd.toLowerCase();
+    const flash = (msg: string) => { setSlashNotice(msg); setTimeout(() => setSlashNotice(""), 4000); };
+    if (low === "/effort") {
+      const val = arg === "default" ? "" : arg;
+      await onQuickConfig({ reasoning_effort: val });
+      flash(`Reasoning effort set to ${val || "default"}`);
+      return null;
+    }
+    if (low === "/model") {
+      const val = arg === "default" ? "" : arg;
+      await onQuickConfig({ model: val });
+      flash(`Active model set to ${val || "default"}`);
+      return null;
+    }
+    if (low === "/sandbox" && ["read-only", "workspace-write", "danger-full-access"].includes(arg)) {
+      await onQuickConfig({ codex_sandbox: arg });
+      flash(`Sandbox mode set to ${arg}`);
+      return null;
+    }
+    if (low === "/cli") {
+      const map: Record<string, string> = { codex: "codex_cli", codex_cli: "codex_cli", claude: "claude_cli", claude_cli: "claude_cli", openai: "openai", api: "openai", anthropic: "anthropic", gemini: "gemini", ollama: "ollama" };
+      const target = map[arg.toLowerCase()];
+      if (target) {
+        await onQuickConfig({ provider: target, model: "" });
+        flash(`Switched CLI provider to ${target}`);
+      } else flash("Usage: /cli codex | claude | openai | ollama");
+      return null;
+    }
+    if (low === "/new" || low === "/clear") { await onNewSession(); flash("Started a fresh chat session"); return null; }
+    if (low === "/compact") { const r = await api.sleepConsolidateNow(); flash(r.summary || "Consolidation complete"); return null; }
+    if (low === "/status") {
+      flash(`${activeProvider} · model=${config?.model.model || cliProfile?.default_model || "default"} · effort=${config?.model.reasoning_effort || cliProfile?.default_effort || "default"} · sandbox=${config?.model.codex_sandbox || "read-only"}`);
+      return null;
+    }
+    if (low === "/mindmap") return "Summarize our recent discussion into a concise Markdown mind map (using #/##/### and short bullets) and save it via MCP tool robodesk_create_note (open_as_mindmap=true).";
+    if (low === "/audit") return "Audit the active dataset for timestamp drops, static stalls, and velocity spikes, and highlight any anomalies.";
+    if (low === "/review") return `Run a thorough engineering review of the active robotics repository${arg ? ` focusing on: ${arg}` : ""}.`;
+    if (low === "/plan") return `Create a step-by-step plan (without editing files) for: ${arg || "the current research task"}.`;
+    return raw;
+  };
+
   const send = async (textOverride?: string) => {
-    const prompt = (textOverride ?? input).trim();
-    if (!prompt || streaming) return;
+    const rawPrompt = (textOverride ?? input).trim();
+    if (!rawPrompt || streaming) return;
     setInput("");
+    let prompt = rawPrompt;
+    if (rawPrompt.startsWith("/")) {
+      const expanded = await handleSlashCommand(rawPrompt);
+      if (expanded === null) return;
+      prompt = expanded;
+    }
     setStreaming(true);
     setLiveText("");
     setLiveTools([]);
@@ -449,50 +523,117 @@ export function AgentPanel({
         </div>
       </div>
 
-      <div className="border-t border-zinc-800 px-5 py-3.5">
-        <div className={`mx-auto ${isFull ? "max-w-3xl" : "max-w-full"}`}>
-          {!isFull && SIDE_PROMPTS[viewport.view] && (
-            <div className="mb-2.5 flex flex-wrap gap-1.5">
-              {SIDE_PROMPTS[viewport.view].map((q) => (
+      <div className="border-t border-zinc-800 px-5 py-3">
+        <div className={`relative mx-auto ${isFull ? "max-w-3xl" : "max-w-full"}`}>
+          {slashNotice && (
+            <div className="mb-2 rounded-lg border border-sky-500/30 bg-sky-500/10 px-3 py-1.5 text-xs text-sky-200">{slashNotice}</div>
+          )}
+          {slashItems.length > 0 && (
+            <div className="absolute bottom-full left-0 right-0 z-30 mb-2 max-h-64 overflow-y-auto rounded-xl border border-zinc-700 bg-zinc-900/98 p-1.5 shadow-2xl">
+              {slashItems.map((it, idx) => (
                 <button
-                  key={q}
-                  onClick={() => send(q)}
-                  disabled={streaming}
-                  className="rounded-full border border-zinc-700 bg-zinc-900 px-3 py-1 text-xs text-zinc-200 hover:border-sky-500/60"
+                  key={it.label}
+                  type="button"
+                  onMouseDown={(e) => {
+                    e.preventDefault();
+                    if (it.exec) send(it.insert);
+                    else setInput(it.insert);
+                  }}
+                  className={`flex w-full items-center justify-between gap-3 rounded-lg px-3 py-1.5 text-left text-xs ${
+                    idx === slashIdx ? "bg-sky-500/20 text-white" : "text-zinc-300 hover:bg-zinc-800"
+                  }`}
                 >
-                  {q}
+                  <span className="mono font-semibold text-sky-300">{it.label}</span>
+                  <span className="truncate text-zinc-400">{it.desc}</span>
                 </button>
               ))}
             </div>
           )}
-          <form
-            onSubmit={(e) => {
-              e.preventDefault();
-              send();
-            }}
-            className="flex items-end gap-2.5"
-          >
+          {!isFull && SIDE_PROMPTS[viewport.view] && (
+            <div className="mb-2 flex flex-wrap gap-1.5">
+              {SIDE_PROMPTS[viewport.view].map((q) => (
+                <button key={q} onClick={() => send(q)} disabled={streaming} className="rounded-full border border-zinc-700 bg-zinc-900 px-3 py-1 text-xs text-zinc-200 hover:border-sky-500/60">{q}</button>
+              ))}
+            </div>
+          )}
+          <form onSubmit={(e) => { e.preventDefault(); send(); }} className="flex items-end gap-2">
             <textarea
               rows={2}
               value={input}
               onChange={(e) => setInput(e.target.value)}
               onKeyDown={(e) => {
-                if (e.key === "Enter" && !e.shiftKey) {
-                  e.preventDefault();
-                  send();
+                if (slashItems.length > 0) {
+                  if (e.key === "ArrowDown") { e.preventDefault(); setSlashIdx((i) => (i + 1) % slashItems.length); return; }
+                  if (e.key === "ArrowUp") { e.preventDefault(); setSlashIdx((i) => (i - 1 + slashItems.length) % slashItems.length); return; }
+                  if (e.key === "Escape") { e.preventDefault(); setInput(""); return; }
+                  if (e.key === "Tab" || (e.key === "Enter" && !e.shiftKey)) {
+                    e.preventDefault();
+                    const picked = slashItems[slashIdx];
+                    if (picked) { if (picked.exec && e.key === "Enter") send(picked.insert); else setInput(picked.insert); }
+                    return;
+                  }
                 }
+                if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); }
               }}
-              placeholder="Ask about ideas, papers, local repos, or robot trajectories... (Enter to send, Shift+Enter for newline)"
-              className="flex-1 resize-none rounded-xl border border-zinc-700 bg-zinc-900 px-4 py-3 text-sm text-zinc-100 placeholder:text-zinc-500 focus:border-sky-500 focus:outline-none"
+              placeholder="Ask anything or type / for CLI commands (/effort, /model, /cli, /sandbox)..."
+              className="flex-1 resize-none rounded-xl border border-zinc-700 bg-zinc-900 px-4 py-2.5 text-sm text-zinc-100 placeholder:text-zinc-500 focus:border-sky-500 focus:outline-none"
             />
-            <button
-              type="submit"
-              disabled={streaming || !input.trim()}
-              className="rounded-xl bg-sky-500 px-4 py-3 text-sm font-semibold text-zinc-950 hover:bg-sky-400 disabled:opacity-40"
-            >
+            <button type="submit" disabled={streaming || !input.trim()} className="rounded-xl bg-sky-500 px-4 py-3 text-sm font-semibold text-zinc-950 hover:bg-sky-400 disabled:opacity-40">
               <Send className="h-4 w-4" />
             </button>
           </form>
+          {/* Inline CLI / Model / Effort / Sandbox switcher (like Codex / Claude Code) */}
+          <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[11px] text-zinc-400">
+            <select
+              value={activeProvider}
+              onChange={(e) => onQuickConfig({ provider: e.target.value, model: "" })}
+              title="Switch CLI / Model Provider"
+              className="rounded-md border border-zinc-800 bg-zinc-900 px-2 py-1 text-zinc-200 hover:border-zinc-700"
+            >
+              <option value="codex_cli">Codex CLI{config?.model.codex_available ? " ✓" : ""}</option>
+              <option value="claude_cli">Claude CLI{config?.model.claude_available ? " ✓" : ""}</option>
+              <option value="openai">OpenAI API</option>
+              <option value="anthropic">Claude API</option>
+              <option value="gemini">Gemini API</option>
+              <option value="ollama">Ollama</option>
+              <option value="local_heuristic">Offline</option>
+            </select>
+            {cliProfile && cliProfile.models.length > 0 && (
+              <select
+                value={config?.model.model || ""}
+                onChange={(e) => onQuickConfig({ model: e.target.value })}
+                title="Switch active model"
+                className="mono rounded-md border border-zinc-800 bg-zinc-900 px-2 py-1 text-zinc-200 hover:border-zinc-700"
+              >
+                <option value="">Model: {cliProfile.default_model || "default"}</option>
+                {cliProfile.models.map((m) => <option key={m} value={m}>{m}</option>)}
+              </select>
+            )}
+            {cliProfile && cliProfile.efforts.length > 0 && (
+              <select
+                value={config?.model.reasoning_effort || ""}
+                onChange={(e) => onQuickConfig({ reasoning_effort: e.target.value })}
+                title="Reasoning effort"
+                className="rounded-md border border-zinc-800 bg-zinc-900 px-2 py-1 text-amber-300 hover:border-zinc-700"
+              >
+                <option value="">Effort: {cliProfile.default_effort || "default"}</option>
+                {cliProfile.efforts.map((ef) => <option key={ef} value={ef}>Effort: {ef}</option>)}
+              </select>
+            )}
+            {(activeProvider === "codex_cli" || activeProvider === "claude_cli") && (
+              <select
+                value={config?.model.codex_sandbox || "read-only"}
+                onChange={(e) => onQuickConfig({ codex_sandbox: e.target.value })}
+                title="Sandbox permission mode"
+                className="rounded-md border border-zinc-800 bg-zinc-900 px-2 py-1 text-zinc-300 hover:border-zinc-700"
+              >
+                <option value="read-only">read-only</option>
+                <option value="workspace-write">workspace-write</option>
+                <option value="danger-full-access">full-access</option>
+              </select>
+            )}
+            <span className="ml-auto hidden text-zinc-500 sm:inline">Type <kbd className="mono text-zinc-400">/</kbd> for commands</span>
+          </div>
         </div>
       </div>
     </section>

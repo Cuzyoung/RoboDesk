@@ -136,30 +136,17 @@ class Database:
     @staticmethod
     def _row_to_asset(row: sqlite3.Row) -> dict[str, Any]:
         return {
-            "id": row["id"],
-            "kind": row["kind"],
-            "project_id": row["project_id"],
-            "title": row["title"],
-            "uri": row["uri"],
-            "summary": row["summary"] or "",
-            "tags": json.loads(row["tags_json"] or "[]"),
-            "meta": json.loads(row["meta_json"] or "{}"),
-            "body": row["body"] or "",
-            "created_at": row["created_at"],
-            "updated_at": row["updated_at"],
+            "id": row["id"], "kind": row["kind"], "project_id": row["project_id"], "title": row["title"],
+            "uri": row["uri"], "summary": row["summary"] or "", "tags": json.loads(row["tags_json"] or "[]"),
+            "meta": json.loads(row["meta_json"] or "{}"), "body": row["body"] or "",
+            "created_at": row["created_at"], "updated_at": row["updated_at"],
         }
 
     def _sync_fts(self, conn: sqlite3.Connection, asset: dict[str, Any]) -> None:
         conn.execute("DELETE FROM assets_fts WHERE asset_id = ?", (asset["id"],))
         conn.execute(
             "INSERT INTO assets_fts (asset_id, title, summary, tags, body) VALUES (?, ?, ?, ?, ?)",
-            (
-                asset["id"],
-                asset["title"],
-                asset["summary"],
-                " ".join(asset["tags"]),
-                asset["body"][:40000],
-            ),
+            (asset["id"], asset["title"], asset["summary"], " ".join(asset["tags"]), asset["body"][:40000]),
         )
 
     def create_asset(
@@ -170,11 +157,7 @@ class Database:
         if kind not in ASSET_KINDS:
             raise ValueError(f"Unsupported asset kind: {kind}")
         now, aid = utc_now(), asset_id or new_id(kind[:3])
-        asset = {
-            "id": aid, "kind": kind, "project_id": project_id, "title": title, "uri": uri,
-            "summary": summary, "tags": tags or [], "meta": meta or {}, "body": body,
-            "created_at": now, "updated_at": now,
-        }
+        asset = {"id": aid, "kind": kind, "project_id": project_id, "title": title, "uri": uri, "summary": summary, "tags": tags or [], "meta": meta or {}, "body": body, "created_at": now, "updated_at": now}
         with self.connect() as conn:
             conn.execute(
                 "INSERT INTO assets (id, kind, project_id, title, uri, summary, tags_json, meta_json, body, created_at, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
@@ -188,22 +171,13 @@ class Database:
             row = conn.execute("SELECT * FROM assets WHERE id = ?", (asset_id,)).fetchone()
             return self._row_to_asset(row) if row else None
 
-    def list_assets(
-        self, kind: str | None = None, project_id: str | None = None, limit: int = 300
-    ) -> list[dict[str, Any]]:
+    def list_assets(self, kind: str | None = None, project_id: str | None = None, limit: int = 300) -> list[dict[str, Any]]:
         clauses, params = [], []
-        if kind:
-            clauses.append("kind = ?")
-            params.append(kind)
-        if project_id:
-            clauses.append("(project_id = ? OR id = ?)")
-            params.extend([project_id, project_id])
+        if kind: clauses.append("kind = ?"); params.append(kind)
+        if project_id: clauses.append("(project_id = ? OR id = ?)"); params.extend([project_id, project_id])
         where = f"WHERE {' AND '.join(clauses)}" if clauses else ""
         with self.connect() as conn:
-            rows = conn.execute(
-                f"SELECT * FROM assets {where} ORDER BY updated_at DESC LIMIT ?",
-                (*params, limit),
-            ).fetchall()
+            rows = conn.execute(f"SELECT * FROM assets {where} ORDER BY updated_at DESC LIMIT ?", (*params, limit)).fetchall()
             return [self._row_to_asset(r) for r in rows]
 
     def update_asset(self, asset_id: str, **fields: Any) -> dict[str, Any] | None:
@@ -216,22 +190,8 @@ class Database:
         existing["updated_at"] = utc_now()
         with self.connect() as conn:
             conn.execute(
-                """
-                UPDATE assets
-                SET title=?, project_id=?, uri=?, summary=?, tags_json=?, meta_json=?, body=?, updated_at=?
-                WHERE id=?
-                """,
-                (
-                    existing["title"],
-                    existing["project_id"],
-                    existing["uri"],
-                    existing["summary"],
-                    json.dumps(existing["tags"], ensure_ascii=False),
-                    json.dumps(existing["meta"], ensure_ascii=False),
-                    existing["body"],
-                    existing["updated_at"],
-                    asset_id,
-                ),
+                "UPDATE assets SET title=?, project_id=?, uri=?, summary=?, tags_json=?, meta_json=?, body=?, updated_at=? WHERE id=?",
+                (existing["title"], existing["project_id"], existing["uri"], existing["summary"], json.dumps(existing["tags"], ensure_ascii=False), json.dumps(existing["meta"], ensure_ascii=False), existing["body"], existing["updated_at"], asset_id),
             )
             self._sync_fts(conn, existing)
         return existing
@@ -251,97 +211,47 @@ class Database:
             conn.execute(f"DELETE FROM links WHERE source_id IN ({ph}) OR target_id IN ({ph})", (*ids, *ids))
             return True
 
-    def search_assets(
-        self, query: str, kind: str | None = None, limit: int = 30
-    ) -> list[dict[str, Any]]:
+    def search_assets(self, query: str, kind: str | None = None, limit: int = 30) -> list[dict[str, Any]]:
         q = query.strip()
         if not q:
             return self.list_assets(kind=kind, limit=limit)
-        # Sanitize for FTS5 MATCH while keeping prefix matching friendly.
         terms = [t.strip('"*') for t in q.replace("-", " ").split() if t.strip('"*')]
         fts_query = " OR ".join(f'"{t}"*' for t in terms) if terms else '""'
         with self.connect() as conn:
             try:
-                sql = """
-                    SELECT a.* FROM assets_fts f
-                    JOIN assets a ON a.id = f.asset_id
-                    WHERE assets_fts MATCH ?
-                """
-                params: list[Any] = [fts_query]
-                if kind:
-                    sql += " AND a.kind = ?"
-                    params.append(kind)
-                sql += " ORDER BY bm25(assets_fts) LIMIT ?"
-                params.append(limit)
-                rows = conn.execute(sql, params).fetchall()
+                sql = "SELECT a.* FROM assets_fts f JOIN assets a ON a.id = f.asset_id WHERE assets_fts MATCH ?" + (" AND a.kind = ?" if kind else "") + " ORDER BY bm25(assets_fts) LIMIT ?"
+                rows = conn.execute(sql, [fts_query, *([kind] if kind else []), limit]).fetchall()
                 if rows:
                     return [self._row_to_asset(r) for r in rows]
             except sqlite3.OperationalError:
                 pass
             like = f"%{q}%"
-            sql = "SELECT * FROM assets WHERE (title LIKE ? OR summary LIKE ? OR body LIKE ? OR tags_json LIKE ?)"
-            params = [like, like, like, like]
-            if kind:
-                sql += " AND kind = ?"
-                params.append(kind)
-            sql += " ORDER BY updated_at DESC LIMIT ?"
-            params.append(limit)
-            rows = conn.execute(sql, params).fetchall()
-            return [self._row_to_asset(r) for r in rows]
+            sql = "SELECT * FROM assets WHERE (title LIKE ? OR summary LIKE ? OR body LIKE ? OR tags_json LIKE ?)" + (" AND kind = ?" if kind else "") + " ORDER BY updated_at DESC LIMIT ?"
+            return [self._row_to_asset(r) for r in conn.execute(sql, [like, like, like, like, *([kind] if kind else []), limit]).fetchall()]
 
     def add_link(self, source_id: str, target_id: str, relation: str = "relates_to") -> dict[str, Any]:
-        now = utc_now()
-        lid = new_id("lnk")
+        now, lid = utc_now(), new_id("lnk")
         with self.connect() as conn:
-            conn.execute(
-                """
-                INSERT OR IGNORE INTO links (id, source_id, target_id, relation, created_at)
-                VALUES (?, ?, ?, ?, ?)
-                """,
-                (lid, source_id, target_id, relation, now),
-            )
-            row = conn.execute(
-                "SELECT * FROM links WHERE source_id=? AND target_id=? AND relation=?",
-                (source_id, target_id, relation),
-            ).fetchone()
-            return dict(row)
+            conn.execute("INSERT OR IGNORE INTO links (id, source_id, target_id, relation, created_at) VALUES (?, ?, ?, ?, ?)", (lid, source_id, target_id, relation, now))
+            return dict(conn.execute("SELECT * FROM links WHERE source_id=? AND target_id=? AND relation=?", (source_id, target_id, relation)).fetchone())
 
     def delete_link(self, link_id: str) -> bool:
-        with self.connect() as conn:
-            return conn.execute("DELETE FROM links WHERE id = ?", (link_id,)).rowcount > 0
+        with self.connect() as conn: return conn.execute("DELETE FROM links WHERE id = ?", (link_id,)).rowcount > 0
 
     def list_links(self, asset_id: str | None = None) -> list[dict[str, Any]]:
         with self.connect() as conn:
-            if asset_id:
-                rows = conn.execute(
-                    "SELECT * FROM links WHERE source_id = ? OR target_id = ? ORDER BY created_at DESC",
-                    (asset_id, asset_id),
-                ).fetchall()
-            else:
-                rows = conn.execute("SELECT * FROM links ORDER BY created_at DESC LIMIT 500").fetchall()
+            rows = conn.execute("SELECT * FROM links WHERE source_id = ? OR target_id = ? ORDER BY created_at DESC", (asset_id, asset_id)).fetchall() if asset_id else conn.execute("SELECT * FROM links ORDER BY created_at DESC LIMIT 500").fetchall()
             return [dict(r) for r in rows]
 
-    # --- Sessions & Messages ---
-
     def create_session(self, title: str = "Research Session", project_id: str | None = None) -> dict[str, Any]:
-        sid = new_id("ses")
-        now = utc_now()
+        sid, now = new_id("ses"), utc_now()
         with self.connect() as conn:
-            conn.execute(
-                "INSERT INTO sessions (id, project_id, title, created_at, updated_at) VALUES (?, ?, ?, ?, ?)",
-                (sid, project_id, title, now, now),
-            )
+            conn.execute("INSERT INTO sessions (id, project_id, title, created_at, updated_at) VALUES (?, ?, ?, ?, ?)", (sid, project_id, title, now, now))
         return {"id": sid, "project_id": project_id, "title": title, "created_at": now, "updated_at": now}
 
     def list_sessions(self, project_id: str | None = None, limit: int = 50) -> list[dict[str, Any]]:
         with self.connect() as conn:
-            if project_id:
-                rows = conn.execute(
-                    "SELECT * FROM sessions WHERE project_id = ? OR project_id IS NULL ORDER BY updated_at DESC LIMIT ?",
-                    (project_id, limit),
-                ).fetchall()
-            else:
-                rows = conn.execute("SELECT * FROM sessions ORDER BY updated_at DESC LIMIT ?", (limit,)).fetchall()
+            rows = conn.execute("SELECT * FROM sessions WHERE project_id = ? OR project_id IS NULL ORDER BY updated_at DESC LIMIT ?", (project_id, limit)).fetchall() if project_id else conn.execute("SELECT * FROM sessions ORDER BY updated_at DESC LIMIT ?", (limit,)).fetchall()
             return [dict(r) for r in rows]
 
     def get_session(self, session_id: str) -> dict[str, Any] | None:
@@ -351,20 +261,11 @@ class Database:
 
     def set_session_thread(self, session_id: str, thread_id: str, title: str | None = None) -> None:
         with self.connect() as conn:
-            if title:
-                conn.execute(
-                    "UPDATE sessions SET external_thread_id=?, title=?, updated_at=? WHERE id=?",
-                    (thread_id, title[:60], utc_now(), session_id),
-                )
-            else:
-                conn.execute(
-                    "UPDATE sessions SET external_thread_id=?, updated_at=? WHERE id=?",
-                    (thread_id, utc_now(), session_id),
-                )
+            if title: conn.execute("UPDATE sessions SET external_thread_id=?, title=?, updated_at=? WHERE id=?", (thread_id, title[:60], utc_now(), session_id))
+            else: conn.execute("UPDATE sessions SET external_thread_id=?, updated_at=? WHERE id=?", (thread_id, utc_now(), session_id))
 
     def delete_session(self, session_id: str) -> bool:
-        with self.connect() as conn:
-            return conn.execute("DELETE FROM sessions WHERE id = ?", (session_id,)).rowcount > 0
+        with self.connect() as conn: return conn.execute("DELETE FROM sessions WHERE id = ?", (session_id,)).rowcount > 0
 
     def append_message(
         self, session_id: str, role: str, content: str, *,

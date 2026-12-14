@@ -222,11 +222,22 @@ export default function App() {
     mapSource === "memory" ? memoryMd : mapSource === "note" && activeNote ? `# ${activeNote.title}\n\n${activeNote.body}` : buildProjectMapMd();
 
   const codexActive = config?.model.provider === "codex_cli" && !!config?.model.codex_available;
+  const claudeActive = config?.model.provider === "claude_cli" && !!config?.model.claude_available;
   const isOfflineMode =
     !config || config.model.provider === "local_heuristic" ||
     (config.model.provider === "codex_cli" && !config.model.codex_available) ||
-    (config.model.provider !== "ollama" && config.model.provider !== "codex_cli" && !config.model.has_api_key);
-  const providerLabel = codexActive ? `Codex CLI · ${config.model.model || "Default"}` : isOfflineMode ? "Offline Mode" : `${config?.model.provider} · ${config?.model.model}`;
+    (config.model.provider === "claude_cli" && !config.model.claude_available) ||
+    (!["codex_cli", "claude_cli", "ollama"].includes(config.model.provider) && !config.model.has_api_key);
+  const providerLabel = codexActive
+    ? `Codex · ${config.model.model || config.cli?.codex_cli?.default_model || "Default"}`
+    : claudeActive
+    ? `Claude · ${config.model.model || "sonnet"}`
+    : isOfflineMode ? "Offline Mode" : `${config?.model.provider} · ${config?.model.model}`;
+  const quickUpdateModel = useCallback(async (patch: Record<string, any>) => {
+    const updated = await api.updateConfig({ model: patch });
+    setConfig(updated);
+    return updated;
+  }, []);
   const activeSession = sessions.find((s) => s.id === sessionId);
   const deskOpen = viewport.view !== "chat";
 
@@ -293,7 +304,7 @@ export default function App() {
           sessions={sessions}
           activeSessionId={sessionId}
           viewport={viewport}
-          providerBadge={codexActive ? "Codex CLI Ready" : providerLabel}
+          providerBadge={codexActive ? "Codex CLI Ready" : claudeActive ? "Claude CLI Ready" : providerLabel}
           codexReady={!isOfflineMode}
           onSelectProject={(id) => {
             setActiveProjectId(id);
@@ -442,10 +453,18 @@ export default function App() {
               sessionId={sessionId}
               sessionTitle={activeSession?.title}
               viewport={viewport}
+              config={config}
+              skills={skills}
               providerLabel={providerLabel}
               isOfflineMode={isOfflineMode}
               externalPrompt={externalPrompt}
               onSessionChange={setSessionId}
+              onNewSession={async () => {
+                const s = await api.createSession("New Research Chat", activeProjectId);
+                await refreshAll(activeProjectId);
+                setSessionId(s.id);
+              }}
+              onQuickConfig={quickUpdateModel}
               onUIAction={handleUIAction}
               onRefreshAll={() => { refreshAll(activeProjectId); pollCurator(activeProjectId); }}
               onOpenSettings={() => setSettingsOpen(true)}
@@ -680,6 +699,7 @@ function SettingsModal({ config, skills, onClose, onSaved }: { config: PublicCon
             <span className="text-zinc-300">Primary Agent Provider</span>
             <select value={provider} onChange={(e) => setProvider(e.target.value as any)} className="w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2 text-zinc-100">
               <option value="codex_cli">Local Codex CLI (No API key needed){config.model.codex_available ? " ✓ Ready" : ""}</option>
+              <option value="claude_cli">Local Claude Code CLI{config.model.claude_available ? " ✓ Ready" : ""}</option>
               <option value="openai">OpenAI-Compatible API (DeepSeek / OpenRouter / etc.)</option>
               <option value="anthropic">Anthropic Claude API</option>
               <option value="gemini">Google Gemini API</option>
@@ -687,7 +707,7 @@ function SettingsModal({ config, skills, onClose, onSaved }: { config: PublicCon
               <option value="local_heuristic">Offline Demo Mode</option>
             </select>
           </label>
-          {provider === "codex_cli" ? (
+          {provider === "codex_cli" || provider === "claude_cli" ? (
             <>
               <label className="space-y-1.5 text-sm">
                 <span className="text-zinc-300">Codex Sandbox Mode</span>
