@@ -368,30 +368,3 @@ class MemoryService:
             if target_id != note["id"] and self.db.get_asset(target_id):
                 self.db.add_link(note["id"], target_id, relation="references")
         return refs
-
-    def propose_consolidation(self, session_id: str) -> list[dict[str, Any]]:
-        messages = self.db.list_messages(session_id, limit=60)
-        proposals = []
-        for msg in messages[-10:]:
-            for ln in [x.strip("-*• ") for x in msg["content"].splitlines() if len(x.strip()) >= 28]:
-                low = ln.lower()
-                cat = "idea" if any(k in low for k in ("idea", "假设", "想法")) else ("finding" if any(k in low for k in ("spike", "fail", "异常", "丢帧", "发现")) else None)
-                if cat:
-                    proposals.append({"category": cat, "title": ln[:68], "detail": ln[:360]})
-                if len(proposals) >= 5:
-                    return proposals
-        if not proposals and messages:
-            last = next((m for m in reversed(messages) if m["role"] == "assistant"), messages[-1])
-            proposals.append({"category": "takeaway", "title": f"Session summary ({utc_now()[:10]})", "detail": last["content"][:360]})
-        return proposals
-
-    def apply_consolidation(self, items: list[dict[str, Any]], project_id: str | None = None) -> dict[str, Any]:
-        created_notes = []
-        for item in items:
-            dom = "pitfall" if item.get("category") == "finding" else "papers_ideas"
-            self.upsert_entry({"domain": dom, "title": item.get("title", "Insight"), "content": item.get("detail", ""), "triggers": [item.get("category", "idea")]})
-            if item.get("create_note", True):
-                note = self.db.create_asset("note", item.get("title", "Insight"), project_id=project_id, summary=item.get("detail", "")[:160], tags=[item.get("category", "finding")], body=f"### {item.get('title', '')}\n\n{item.get('detail', '')}\n")
-                self.sync_note_file_and_links(note)
-                created_notes.append(note)
-        return {"memory_updated": True, "created_notes": created_notes, "memory": self.read_memory()}

@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import asyncio
 import json
+import os
 import subprocess
 import time
 from contextlib import asynccontextmanager
@@ -24,6 +25,7 @@ from .data_engine import create_default_adapter_registry, load_dataset_card, ran
 from .db import Database
 from .doc_code import PAPER_CARD_FIELDS, build_repo_tree, extract_code_outline, extract_pdf_pages, read_repo_file, search_repo
 from .extensions import LocalSubprocessRunner, SkillRegistry
+from .mcp_server import RoboDeskMCPServer
 from .memory import MemoryService
 from .workflows import WorkflowEngine
 from .workspace import WorkspaceManager
@@ -103,6 +105,7 @@ def create_app(
     if seed_demo:
         workspace.seed_demo_if_empty()
 
+    mcp = RoboDeskMCPServer(db, workspace, memory, workflows)
     agent = RoboticsAgent(
         paths=paths,
         db=db,
@@ -113,6 +116,7 @@ def create_app(
         workflows=workflows,
         get_config=lambda: cfg_box["cfg"],
         workspace=workspace,
+        mcp_server=mcp,
     )
 
     @asynccontextmanager
@@ -144,12 +148,20 @@ def create_app(
         allow_headers=["*"],
     )
 
+    @app.post("/mcp")
+    async def mcp_endpoint(request: Request):
+        payload = await request.json()
+        res = mcp.handle_rpc(payload)
+        return Response(status_code=204) if res is None else res
+
     @app.get("/api/health")
     def health() -> dict[str, Any]:
         return {
             "status": "ok",
             "version": "0.1.0",
             "workspace_root": str(paths.root),
+            "cache_dir": str(paths.cache_dir),
+            "mcp_endpoint": "/mcp",
             "adapters": adapters.list_names(),
             "skills_count": len(skills.list_skills()),
         }
@@ -522,14 +534,6 @@ def create_app(
         except Exception as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
-    @app.post("/api/memory/consolidate/propose")
-    def propose_memory(payload: dict[str, str]) -> dict[str, Any]:
-        return {"proposals": memory.propose_consolidation(payload.get("session_id", ""))}
-
-    @app.post("/api/memory/consolidate/apply")
-    def apply_memory(req: ConsolidateApplyReq) -> dict[str, Any]:
-        return memory.apply_consolidation(req.items, project_id=req.project_id)
-
     @app.get("/api/skills")
     def list_skills() -> dict[str, Any]:
         skills.reload()
@@ -596,6 +600,7 @@ def cli() -> None:
     parser.add_argument("--workspace", default=None, help="Path to RoboDesk workspace directory")
     parser.add_argument("--no-demo", action="store_true", help="Disable initial demo workspace seeding")
     args = parser.parse_args()
+    os.environ.setdefault("ROBODOSK_MCP_URL", f"http://{args.host}:{args.port}/mcp")
     app = create_app(workspace_root=args.workspace, seed_demo=not args.no_demo)
     uvicorn.run(app, host=args.host, port=args.port)
 

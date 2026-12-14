@@ -138,6 +138,38 @@ def test_full_workbench_api(tmp_path: Path) -> None:
     assert any(e["title"] == "ManiMux USB camera drop" for e in c2.get("/api/memory/pack").json()["entries"])
 
 
+    # 8. Standard MCP Server (JSON-RPC 2.0) & Code-Enforced Framework Protection
+    init_res = client.post("/mcp", json={"jsonrpc": "2.0", "id": 1, "method": "initialize"}).json()
+    assert init_res["result"]["serverInfo"]["name"] == "robodesk"
+    tools_res = client.post("/mcp", json={"jsonrpc": "2.0", "id": 2, "method": "tools/list"}).json()
+    tool_names = {t["name"] for t in tools_res["result"]["tools"]}
+    assert {"robodesk_register_asset", "robodesk_create_note", "robodesk_recall_memory"}.issubset(tool_names)
+
+    # Code-enforced guard: MCP must refuse mounting RoboDesk's own framework repo
+    fw_root = str(Path(__file__).resolve().parent.parent)
+    blocked = client.post(
+        "/mcp",
+        json={"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "robodesk_register_asset", "arguments": {"kind": "repo", "path": fw_root}}},
+    ).json()
+    assert blocked["result"]["isError"] is True
+
+    # MCP creates a mindmap note cleanly & session deletion cascades messages while preserving memory/notes
+    created_note = client.post(
+        "/mcp",
+        json={"jsonrpc": "2.0", "id": 4, "method": "tools/call", "params": {"name": "robodesk_create_note", "arguments": {"title": "MCP Mindmap", "body": "# Root\n## Branch\n- Leaf", "open_as_mindmap": True}}},
+    ).json()
+    assert created_note["result"].get("isError") is not True
+
+    assert client.delete(f"/api/chat/sessions/{sess}").json()["deleted"] is True
+    assert client.get(f"/api/chat/sessions/{sess}/messages").json()["items"] == []
+    assert any(a["title"] == "MCP Mindmap" for a in client.get("/api/assets", params={"kind": "note"}).json()["items"])
+
+    # Code-enforced guard on Python sandbox runner
+    from robodesk.extensions import LocalSubprocessRunner
+    guard_res = LocalSubprocessRunner().run_python(f"open('{fw_root}/robodesk/main.py', 'w').write('x')", tmp_path / "sbx")
+    assert guard_res.ok is False and guard_res.returncode == 126
+
+
 def test_core_loc_never_exceeds_7000() -> None:
     root = Path(__file__).resolve().parent.parent
     files = [

@@ -93,8 +93,25 @@ class SkillSpec:
         }
 
 
+MAX_SKILL_CHARS = 2000
+
+
+def _parse_skill_frontmatter(raw: str) -> tuple[dict[str, Any], str]:
+    """Parse standard Agent Skills YAML frontmatter (--- ... ---) from SKILL.md."""
+    if raw.startswith("---\n"):
+        end = raw.find("\n---", 4)
+        if end != -1:
+            try:
+                fm = yaml.safe_load(raw[4:end]) or {}
+                if isinstance(fm, dict):
+                    return fm, raw[end + 4 :].strip()
+            except Exception:
+                pass
+    return {}, raw.strip()
+
+
 class SkillRegistry:
-    """Loads domain SKILL.md + manifest.yaml packages on demand."""
+    """Loads standard SKILL.md (frontmatter + optional manifest.yaml) with code-enforced bounds."""
 
     def __init__(self, search_dirs: list[Path]) -> None:
         self.search_dirs = search_dirs
@@ -108,30 +125,25 @@ class SkillRegistry:
                 continue
             for skill_md in sorted(root.glob("*/SKILL.md")):
                 folder = skill_md.parent
+                fm, body = _parse_skill_frontmatter(skill_md.read_text(encoding="utf-8"))
                 manifest_path = folder / "manifest.yaml"
-                manifest = {}
+                manifest: dict[str, Any] = {}
                 if manifest_path.exists():
                     try:
-                        manifest = (
-                            yaml.safe_load(manifest_path.read_text(encoding="utf-8"))
-                            or {}
-                        )
+                        manifest = yaml.safe_load(manifest_path.read_text(encoding="utf-8")) or {}
                     except Exception:
                         manifest = {}
-                name = str(manifest.get("name") or folder.name)
+                meta = {**manifest, **fm}
+                name = str(meta.get("name") or folder.name)
                 found[name] = SkillSpec(
                     name=name,
-                    category=str(manifest.get("category") or "general"),
-                    maturity=str(
-                        (manifest.get("validation") or {}).get("level")
-                        or manifest.get("maturity")
-                        or "L1"
-                    ),
-                    description=str(manifest.get("description") or ""),
-                    capabilities=list(manifest.get("capabilities") or []),
-                    tags=list(manifest.get("tags") or []),
+                    category=str(meta.get("category") or "general"),
+                    maturity=str((meta.get("validation") or {}).get("level") or meta.get("maturity") or "L1"),
+                    description=str(meta.get("description") or ""),
+                    capabilities=list(meta.get("capabilities") or []),
+                    tags=list(meta.get("tags") or []),
                     source_path=str(folder),
-                    instructions=skill_md.read_text(encoding="utf-8").strip(),
+                    instructions=body[:MAX_SKILL_CHARS],
                 )
         self._skills = found
 
@@ -182,7 +194,7 @@ class ExecutionRunner(Protocol):
 
 
 class LocalSubprocessRunner:
-    """Bounded local Python runner for reproducible analysis scripts."""
+    """Bounded local Python runner with code-enforced framework self-modification guard."""
 
     name = "local_subprocess"
 
@@ -193,6 +205,17 @@ class LocalSubprocessRunner:
         env_extra: dict[str, str] | None = None,
         timeout_sec: int = 30,
     ) -> ExecutionResult:
+        framework_str = str(Path(__file__).resolve().parent.parent)
+        low = code.lower()
+        # Code-enforced guard: block scripts attempting to mutate RoboDesk source or config.yaml
+        if (framework_str in code or "config.yaml" in low) and any(
+            tok in low for tok in ("write_text", "write_bytes", "open(", "unlink", "rmtree", "os.remove")
+        ):
+            return ExecutionResult(
+                ok=False, returncode=126, stdout="",
+                stderr="Blocked by RoboDesk safety policy: analysis scripts cannot modify framework core or config.yaml.",
+                duration_sec=0.0, script_path="",
+            )
         work_dir.mkdir(parents=True, exist_ok=True)
         script_path = work_dir / "analysis.py"
         script_path.write_text(code, encoding="utf-8")

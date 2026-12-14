@@ -114,14 +114,13 @@ export function Sidebar({
                 <button onClick={() => onSelectSession(s.id)} className="min-w-0 flex-1 truncate text-left text-sm">
                   {s.title}
                 </button>
-                {sessions.length > 1 && (
-                  <button
-                    onClick={() => onDeleteSession(s.id)}
-                    className="ml-1 hidden rounded p-1 text-zinc-500 hover:text-rose-400 group-hover:block"
-                  >
-                    <Trash2 className="h-3.5 w-3.5" />
-                  </button>
-                )}
+                <button
+                  onClick={() => onDeleteSession(s.id)}
+                  title="删除对话（仅清除聊天记录，不删本地文件与已沉淀记忆）"
+                  className="ml-1 hidden rounded p-1 text-zinc-500 hover:text-rose-400 group-hover:block"
+                >
+                  <Trash2 className="h-3.5 w-3.5" />
+                </button>
               </div>
             ))}
           </div>

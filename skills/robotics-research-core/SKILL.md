@@ -1,3 +1,11 @@
+---
+name: robotics-research-core
+description: Core embodied AI conventions for dataset semantics, trajectory failure diagnosis, and paper/code review.
+category: core
+maturity: L4
+tags: [robotics, vla, manipulation, real2sim]
+---
+
 # Robotics Research Core Skill
 
 When assisting an embodied AI researcher in RoboDesk:

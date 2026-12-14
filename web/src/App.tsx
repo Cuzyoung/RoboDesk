@@ -314,7 +314,7 @@ export default function App() {
                       markdown={activeMindMapMd}
                       title={mapSource === "note" ? activeNote?.title : activeProj?.title}
                       onGenerateFromChat={() =>
-                        quickAsk("请把我们刚才的科研讨论总结成一份结构清晰的 Markdown 层级思维导图（使用 #/##/### 和列表），并用 robodesk-action 的 create_note 保存到我的项目笔记里。")
+                        quickAsk("请把我们刚才的科研讨论总结成一份结构清晰的 Markdown 层级思维导图（使用 #/##/### 和列表），并调用 MCP 工具 robodesk_create_note（open_as_mindmap=true）保存到我的项目里。")
                       }
                     />
                   </div>

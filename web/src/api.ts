@@ -116,17 +116,6 @@ export const api = {
     if (!res.ok) throw new Error(await res.text());
     return res.json();
   },
-  proposeMemory: (session_id: string) =>
-    req<{ proposals: Array<{ category: string; title: string; detail: string }> }>(
-      "/api/memory/consolidate/propose",
-      { method: "POST", body: JSON.stringify({ session_id }) }
-    ),
-  applyMemory: (items: any[], project_id?: string) =>
-    req<any>("/api/memory/consolidate/apply", {
-      method: "POST",
-      body: JSON.stringify({ items, project_id }),
-    }),
-
   listSkills: () => req<{ items: SkillInfo[] }>("/api/skills"),
   listSessions: (projectId?: string) =>
     req<{ items: Array<{ id: string; project_id?: string | null; title: string; updated_at: string }> }>(

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import os
 import re
 import shutil
 from pathlib import Path
@@ -11,15 +12,13 @@ from typing import Any, AsyncIterator
 
 import httpx
 
-from .config import AppConfig, WorkspacePaths, resolve_local_uri
+from .config import AppConfig, WorkspacePaths, is_within_framework, resolve_local_uri
 from .data_engine import load_dataset_card
 from .db import Database, new_id
 from .doc_code import extract_code_outline, extract_pdf_pages, read_repo_file, search_repo
 from .extensions import DataAdapterRegistry, ExecutionRunner, SkillRegistry
 from .memory import MemoryService
 from .workflows import WorkflowEngine
-
-ACTION_BLOCK_RE = re.compile(r"```robodesk-action\s*\n(.*?)\n```", re.DOTALL)
 
 def _tool(name: str, desc: str, props: dict[str, Any], required: list[str]) -> dict[str, Any]:
     return {"type": "function", "function": {"name": name, "description": desc, "parameters": {"type": "object", "properties": props, "required": required}}}
@@ -59,6 +58,7 @@ class RoboticsAgent:
         workflows: WorkflowEngine,
         get_config: Any,
         workspace: Any = None,
+        mcp_server: Any = None,
     ) -> None:
         self.paths = paths
         self.db = db
@@ -69,6 +69,7 @@ class RoboticsAgent:
         self.workflows = workflows
         self.get_config = get_config
         self.workspace = workspace
+        self.mcp_server = mcp_server
 
     def assemble_system_prompt(
         self, query: str, viewport: dict[str, Any], cfg: AppConfig
@@ -228,50 +229,6 @@ class RoboticsAgent:
 
         return {"error": f"Unknown tool: {name}"}
 
-    def _apply_desk_actions(
-        self, text: str, tool_calls_log: list[dict[str, Any]], ui_actions: list[dict[str, Any]]
-    ) -> str:
-        """Execute ```robodesk-action``` JSON directives emitted by Codex to organize the Desk."""
-        notes_added: list[str] = []
-
-        def _handle(match: re.Match[str]) -> str:
-            try:
-                act = json.loads(match.group(1).strip())
-            except Exception:
-                return match.group(0)
-            kind = act.get("action")
-            try:
-                if kind == "register_dataset" and self.workspace and act.get("path"):
-                    a = self.workspace.register_dataset(act["path"], title=act.get("title"))
-                    ui_actions.append({"action": "navigate", "payload": {"view": "data", "datasetId": a["id"]}})
-                    tool_calls_log.append({"name": "register_dataset", "result": {"id": a["id"], "title": a["title"]}})
-                    notes_added.append(f"已将数据集 **{a['title']}** 挂载到桌面")
-                elif kind == "register_repo" and self.workspace and act.get("path"):
-                    a = self.workspace.register_repo(act["path"], title=act.get("title"))
-                    ui_actions.append({"action": "navigate", "payload": {"view": "code", "repoId": a["id"]}})
-                    tool_calls_log.append({"name": "register_repo", "result": {"id": a["id"], "title": a["title"]}})
-                    notes_added.append(f"已将代码仓库 **{a['title']}** 挂载到桌面")
-                elif kind == "register_paper" and self.workspace and act.get("title"):
-                    a = self.workspace.register_paper(act["title"], path_str=act.get("path"), summary=act.get("summary", ""))
-                    ui_actions.append({"action": "navigate", "payload": {"view": "papers", "paperId": a["id"]}})
-                    tool_calls_log.append({"name": "register_paper", "result": {"id": a["id"], "title": a["title"]}})
-                    notes_added.append(f"已将论文 **{a['title']}** 加入桌面")
-                elif kind == "create_note" and act.get("title"):
-                    res = self.execute_tool("create_note", act, ui_actions)
-                    ui_actions.append({"action": "navigate", "payload": {"view": "mind", "noteId": res["note_id"]}})
-                    tool_calls_log.append({"name": "create_note", "result": res})
-                    notes_added.append(f"已沉淀灵感卡片 **{res['title']}**")
-                elif kind in ("navigate", "highlight_time_range", "open_artifact", "jump_to_code"):
-                    ui_actions.append({"action": kind, "payload": act.get("payload") or {}})
-            except Exception as exc:
-                notes_added.append(f"桌面动作 `{kind}` 失败: {exc}")
-            return ""
-
-        cleaned = ACTION_BLOCK_RE.sub(_handle, text).strip()
-        if notes_added:
-            cleaned += "\n\n" + "\n".join(f"> ✓ {n}" for n in notes_added)
-        return cleaned
-
     async def _run_codex_cli(
         self,
         cfg: AppConfig,
@@ -282,7 +239,7 @@ class RoboticsAgent:
         tool_calls_log: list[dict[str, Any]],
         ui_actions: list[dict[str, Any]],
     ) -> AsyncIterator[dict[str, Any]]:
-        """Stream a real multi-turn research turn through the user's logged-in local Codex CLI."""
+        """Stream a real multi-turn research turn through Codex CLI with native MCP & code-enforced safety."""
         codex_bin = shutil.which("codex")
         if not codex_bin:
             yield {"type": "delta", "text": "未在本机找到 `codex` 命令，请在设置中切换其他模型或安装 Codex CLI。"}
@@ -303,33 +260,41 @@ class RoboticsAgent:
             if p_dir and p_dir.exists() and p_dir.is_dir():
                 proj_cwd = p_dir
 
+        # Code-enforced trust boundary: NEVER allow write sandbox inside RoboDesk framework source
+        sandbox_mode = cfg.model.codex_sandbox or "read-only"
+        if is_within_framework(proj_cwd):
+            sandbox_mode = "read-only"
+
+        mcp_url = os.environ.get("ROBODOSK_MCP_URL", "")
+        mcp_flag = ["-c", f'mcp_servers.robodesk.url="{mcp_url}"'] if mcp_url else []
+
         if not thread_id:
             assets = self.db.list_assets(project_id=proj_id, limit=30) if proj_id else self.db.list_assets(limit=30)
             asset_lines = "\n".join(
                 f"- [{a['kind']}] {a['title']} (id={a['id']}, uri={a.get('uri') or 'n/a'})"
                 for a in assets
             )
+            # Standard AGENTS.md project protocol (read-only, bounded)
+            agents_md = ""
+            if (proj_cwd / "AGENTS.md").is_file() and not is_within_framework(proj_cwd):
+                agents_md = (proj_cwd / "AGENTS.md").read_text(encoding="utf-8", errors="replace")[:2000]
+
             preamble = (
                 f"{self.assemble_system_prompt(user_message, viewport, cfg)}\n"
                 f"## Recalled Personal Robotics Priors (Matched This Turn)\n{hits_block or '(none)'}\n\n"
-                f"## Active Project Working Directory\n{proj_cwd}\n\n"
-                "## Registered RoboDesk Assets\n"
-                f"{asset_lines or '(none yet)'}\n\n"
-                "## Updating the RoboDesk UI Desk\n"
-                "You can read local folders, ManiMux trajectories, code repos, PDFs, and run Python directly.\n"
-                "When you find a useful local dataset/repo/paper or want to save a research idea/mindmap onto the user's desk, "
-                "append a fenced block:\n"
-                "```robodesk-action\n"
-                '{"action": "register_dataset|register_repo|register_paper|create_note", "title": "...", "path": "/abs/path", "body": "..."}\n'
-                "```\n"
-                "For mindmaps, use clean Markdown headings (#, ##, ###) and nested bullets (-) in `create_note`.\n"
-                "Respond in concise, helpful Chinese (keeping standard robotics terms in English).\n\n"
+                f"## Active Project Working Directory\n{proj_cwd} (project_id={proj_id or 'none'})\n\n"
+                + (f"## Project AGENTS.md\n{agents_md}\n\n" if agents_md else "")
+                + f"## Registered RoboDesk Assets\n{asset_lines or '(none yet)'}\n\n"
+                "## Protocol & Safety Rules\n"
+                "- Use the native `robodesk` MCP tools (`robodesk_register_asset`, `robodesk_create_note`, `robodesk_recall_memory`, `robodesk_audit_dataset`, `robodesk_ui_action`) to organize the user's Desk.\n"
+                "- For mindmaps, write clean Markdown headings (#/##/###) and bullets (-) via `robodesk_create_note` with `open_as_mindmap: true`.\n"
+                "- NEVER modify RoboDesk's own framework source code.\n"
+                "- Respond in concise, helpful Chinese (keeping robotics terms in English).\n\n"
                 f"## User Message\n{user_message}"
             )
             cmd = [
                 codex_bin, "exec", "--json", "--skip-git-repo-check",
-                "-s", cfg.model.codex_sandbox or "read-only",
-                "-C", str(proj_cwd),
+                "-s", sandbox_mode, "-C", str(proj_cwd), *mcp_flag,
             ]
             if cfg.model.model and cfg.model.model not in ("gpt-4o-mini", "gpt-4o"):
                 cmd.extend(["-m", cfg.model.model])
@@ -339,7 +304,7 @@ class RoboticsAgent:
             vp_str = json.dumps(viewport or {}, ensure_ascii=False)
             hit_hdr = f"\n[Recalled Priors]\n{hits_block}\n" if hits_block else ""
             prompt_payload = f"[RoboDesk Viewport: {vp_str}]{hit_hdr}\n{user_message}"
-            cmd = [codex_bin, "exec", "resume", "--json", "--skip-git-repo-check"]
+            cmd = [codex_bin, "exec", "resume", "--json", "--skip-git-repo-check", *mcp_flag]
             if cfg.model.model and cfg.model.model not in ("gpt-4o-mini", "gpt-4o"):
                 cmd.extend(["-m", cfg.model.model])
             cmd.extend([thread_id, "-"])
@@ -375,25 +340,29 @@ class RoboticsAgent:
                 item = ev.get("item") or {}
                 itype = item.get("type", "")
                 if itype == "command_execution":
-                    label = f"shell: {str(item.get('command') or '')[:64]}"
-                    yield {"type": "tool_start", "name": label, "args": {}}
-                elif itype and itype not in ("agent_message", "reasoning"):
-                    yield {"type": "tool_start", "name": itype, "args": {}}
+                    yield {"type": "tool_start", "name": f"shell: {str(item.get('command') or '')[:64]}", "args": {}}
+                elif itype == "mcp_tool_call":
+                    yield {"type": "tool_start", "name": f"mcp: {item.get('tool') or item.get('name') or 'robodesk'}", "args": {}}
             elif etype == "item.completed":
                 item = ev.get("item") or {}
                 itype = item.get("type", "")
-                if itype == "command_execution":
-                    label = f"shell: {str(item.get('command') or '')[:64]}"
-                    tool_calls_log.append({"name": label, "result": {"exit_code": item.get("exit_code")}})
-                    yield {"type": "tool_result", "name": label, "result": {"exit_code": item.get("exit_code")}}
+                if itype in ("command_execution", "mcp_tool_call"):
+                    label = f"shell: {str(item.get('command') or '')[:64]}" if itype == "command_execution" else f"mcp: {item.get('tool') or item.get('name') or 'robodesk'}"
+                    tool_calls_log.append({"name": label, "result": {"ok": item.get("exit_code", 0) == 0}})
+                    yield {"type": "tool_result", "name": label, "result": {}}
+                    if self.mcp_server:
+                        for act in self.mcp_server.drain_ui_actions():
+                            ui_actions.append(act)
+                            yield {"type": "ui_action", "ui_action": act}
                 elif itype == "agent_message":
-                    raw_text = str(item.get("text") or "")
-                    cleaned = self._apply_desk_actions(raw_text, tool_calls_log, ui_actions)
-                    for act in ui_actions:
-                        yield {"type": "ui_action", "ui_action": act}
+                    raw_text = str(item.get("text") or "").strip()
+                    if self.mcp_server:
+                        for act in self.mcp_server.drain_ui_actions():
+                            ui_actions.append(act)
+                            yield {"type": "ui_action", "ui_action": act}
                     got_reply = True
-                    for i in range(0, len(cleaned), 40):
-                        yield {"type": "delta", "text": cleaned[i : i + 40]}
+                    for i in range(0, len(raw_text), 40):
+                        yield {"type": "delta", "text": raw_text[i : i + 40]}
             elif etype == "error":
                 yield {"type": "delta", "text": f"\n> Codex error: {ev.get('message') or ev}"}
 

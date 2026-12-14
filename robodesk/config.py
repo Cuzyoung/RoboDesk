@@ -63,30 +63,48 @@ def resolve_local_uri(uri: str | None) -> Path | None:
     return None
 
 
+FRAMEWORK_ROOT = Path(__file__).resolve().parent.parent
+
+
+def is_within_framework(path: Path | str | None) -> bool:
+    """Code-enforced guard: returns True if path points to or inside RoboDesk source code."""
+    if not path:
+        return False
+    try:
+        resolved = Path(path).expanduser().resolve()
+        return resolved == FRAMEWORK_ROOT or FRAMEWORK_ROOT in resolved.parents
+    except OSError:
+        return False
+
+
 class WorkspacePaths:
-    """Resolved layout for a RoboDesk workspace directory."""
+    """XDG-clean layout separating RoboDesk runtime state (~/.robodesk) from source code."""
 
     def __init__(self, root: Path | str | None = None) -> None:
-        default_root = os.environ.get("ROBODOSK_WORKSPACE") or os.environ.get(
-            "ROBODOSK_HOME"
-        )
+        env_root = os.environ.get("ROBODOSK_HOME") or os.environ.get("ROBODOSK_WORKSPACE")
+        self.repo_root = FRAMEWORK_ROOT
         if root is not None:
             self.root = Path(root).expanduser().resolve()
-        elif default_root:
-            self.root = Path(default_root).expanduser().resolve()
+            self.meta_dir = self.root / ".robodesk"
+            self.cache_dir = self.meta_dir / "cache"
+        elif env_root:
+            self.root = Path(env_root).expanduser().resolve()
+            self.meta_dir = self.root
+            self.cache_dir = self.meta_dir / "cache"
         else:
-            self.root = (Path.cwd() / "workspace").resolve()
+            xdg_data = os.environ.get("XDG_DATA_HOME")
+            xdg_cache = os.environ.get("XDG_CACHE_HOME")
+            self.root = (Path(xdg_data) / "robodesk" if xdg_data else Path.home() / ".robodesk").resolve()
+            self.meta_dir = self.root
+            self.cache_dir = (Path(xdg_cache) / "robodesk" if xdg_cache else Path.home() / ".cache" / "robodesk").resolve()
 
-        self.meta_dir = self.root / ".robodesk"
         self.db_path = self.meta_dir / "robodesk.db"
         self.config_path = self.meta_dir / "config.yaml"
         self.memory_dir = self.meta_dir / "memory"
         self.notes_dir = self.meta_dir / "notes"
         self.cards_dir = self.meta_dir / "cards"
         self.analyses_dir = self.meta_dir / "analyses"
-        self.cache_dir = self.meta_dir / "cache"
         self.demo_dir = self.meta_dir / "demo_data"
-        self.repo_root = Path(__file__).resolve().parent.parent
         self.skills_dirs = [
             self.repo_root / "skills",
             self.meta_dir / "skills",
