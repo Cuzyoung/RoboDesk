@@ -7,8 +7,8 @@
 </p>
 
 <p align="center">
-  <strong>Local-first, agent-native research workbench for Embodied AI &amp; Robotics.</strong><br>
-  Built on top of your local <code>Codex CLI</code> / LLM — with a 60fps robotics visual desk and a self-improving, portable domain memory engine.
+  <strong>Local, agentic, robotics-native research station.</strong><br>
+  Built on top of your local <code>Codex CLI</code> / LLM — with a 60fps robotics visual desk, interactive bash terminal, and a self-improving portable domain memory engine.
 </p>
 
 <p align="center">
@@ -97,7 +97,9 @@ RoboDesk/
 │           ├── SignalCanvas.tsx     # 60fps HTML5 Canvas trajectory/force plot with brush zoom
 │           ├── PapersView.tsx       # PDF/text reader with highlight sync & 12-dim Robotics Card
 │           ├── CodeView.tsx         # Role-filtered repo browser, search, AST outline & IDE jump
-│           └── MindView.tsx         # Domain priors & pitfalls manager, sleep trigger, zip export/import
+│           ├── MindView.tsx         # Domain priors & pitfalls manager, sleep trigger, zip export/import
+│           └── TerminalDrawer.tsx   # Built-in interactive PTY bash drawer (Ctrl+`)
+├── prompts/                         # Externalized Markdown system prompts (agent, curator, consolidator)
 ├── skills/                          # Drop-in domain SKILL.md + manifest.yaml packages
 │   └── robotics-research-core/
 ├── scripts/dev.sh                   # Hot-reload dev launcher (uvicorn + vite)
@@ -118,13 +120,16 @@ RoboDesk/
 ### Install & Run
 
 ```bash
-# 1. Sync Python environment with uv
+# 1. Clone RoboDesk
+git clone https://github.com/Cuzyoung/RoboDesk.git && cd RoboDesk
+
+# 2. Sync Python environment with uv
 uv sync --extra dev
 
-# 2. Build the local Web UI
+# 3. Build the local Web UI
 cd web && npm install && npm run build && cd ..
 
-# 3. Launch RoboDesk
+# 4. Launch RoboDesk
 uv run robodesk --port 8420
 ```
 

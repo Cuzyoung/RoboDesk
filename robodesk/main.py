@@ -512,7 +512,7 @@ def create_app(workspace_root: Path | str | None = None, seed_demo: bool = True,
 
 
 def cli() -> None:
-    parser = argparse.ArgumentParser(description="RoboDesk local robotics research workbench")
+    parser = argparse.ArgumentParser(description="RoboDesk — local, agentic, robotics-native research station")
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8420)
     parser.add_argument("--workspace", default=None, help="Path to RoboDesk workspace directory")
