@@ -1,0 +1,16 @@
+name: robotics-research-core
+category: core
+description: Core embodied AI conventions for dataset semantics, paper comparison, and failure analysis.
+tags:
+  - robotics
+  - vla
+  - manipulation
+  - real2sim
+capabilities:
+  - dataset_semantics
+  - failure_analysis
+  - paper_synthesis
+  - code_dataflow_review
+validation:
+  level: L4
+  status: verified

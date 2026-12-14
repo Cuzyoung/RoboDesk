@@ -1,0 +1,123 @@
+"""Workspace configuration, URI resolution, and model provider settings."""
+
+from __future__ import annotations
+
+import os
+from pathlib import Path
+from typing import Literal
+from urllib.parse import unquote, urlparse
+
+import yaml
+from pydantic import BaseModel, Field
+
+ProviderKind = Literal["local_heuristic", "openai", "anthropic", "gemini", "ollama"]
+
+
+class ModelSettings(BaseModel):
+    provider: ProviderKind = "local_heuristic"
+    base_url: str = "https://api.openai.com/v1"
+    api_key: str = ""
+    model: str = "gpt-4o-mini"
+    temperature: float = 0.2
+
+
+class AppConfig(BaseModel):
+    workspace_name: str = "My RoboDesk"
+    workspace_root: str = ""
+    research_directions: list[str] = Field(
+        default_factory=lambda: ["VLA", "Manipulation", "Real2Sim"]
+    )
+    editor_command: str = "code"
+    model: ModelSettings = Field(default_factory=ModelSettings)
+
+
+def to_local_uri(path: Path | str) -> str:
+    resolved = Path(path).expanduser().resolve()
+    return f"local://{resolved.as_posix()}"
+
+
+def resolve_local_uri(uri: str | None) -> Path | None:
+    if not uri:
+        return None
+    if uri.startswith("local://"):
+        return Path(unquote(uri[len("local://") :])).expanduser()
+    parsed = urlparse(uri)
+    if parsed.scheme in ("", "file"):
+        raw = parsed.path if parsed.scheme == "file" else uri
+        return Path(unquote(raw)).expanduser()
+    return None
+
+
+class WorkspacePaths:
+    """Resolved layout for a RoboDesk workspace directory."""
+
+    def __init__(self, root: Path | str | None = None) -> None:
+        default_root = os.environ.get("ROBODOSK_WORKSPACE") or os.environ.get(
+            "ROBODOSK_HOME"
+        )
+        if root is not None:
+            self.root = Path(root).expanduser().resolve()
+        elif default_root:
+            self.root = Path(default_root).expanduser().resolve()
+        else:
+            self.root = (Path.cwd() / "workspace").resolve()
+
+        self.meta_dir = self.root / ".robodesk"
+        self.db_path = self.meta_dir / "robodesk.db"
+        self.config_path = self.meta_dir / "config.yaml"
+        self.memory_dir = self.meta_dir / "memory"
+        self.notes_dir = self.meta_dir / "notes"
+        self.cards_dir = self.meta_dir / "cards"
+        self.analyses_dir = self.meta_dir / "analyses"
+        self.cache_dir = self.meta_dir / "cache"
+        self.demo_dir = self.meta_dir / "demo_data"
+        self.repo_root = Path(__file__).resolve().parent.parent
+        self.skills_dirs = [
+            self.repo_root / "skills",
+            self.meta_dir / "skills",
+        ]
+
+    def ensure(self) -> None:
+        for d in (
+            self.root,
+            self.meta_dir,
+            self.memory_dir,
+            self.notes_dir,
+            self.cards_dir,
+            self.analyses_dir,
+            self.cache_dir,
+            self.cache_dir / "papers",
+            self.meta_dir / "skills",
+        ):
+            d.mkdir(parents=True, exist_ok=True)
+
+
+def load_config(paths: WorkspacePaths) -> AppConfig:
+    paths.ensure()
+    if not paths.config_path.exists():
+        cfg = AppConfig(workspace_root=str(paths.root))
+        save_config(paths, cfg)
+        return cfg
+    raw = yaml.safe_load(paths.config_path.read_text(encoding="utf-8")) or {}
+    raw.setdefault("workspace_root", str(paths.root))
+    return AppConfig.model_validate(raw)
+
+
+def save_config(paths: WorkspacePaths, cfg: AppConfig) -> AppConfig:
+    paths.ensure()
+    cfg.workspace_root = str(paths.root)
+    paths.config_path.write_text(
+        yaml.safe_dump(cfg.model_dump(), sort_keys=False, allow_unicode=True),
+        encoding="utf-8",
+    )
+    return cfg
+
+
+def public_config_dict(cfg: AppConfig) -> dict:
+    data = cfg.model_dump()
+    key = data["model"].pop("api_key", "")
+    data["model"]["has_api_key"] = bool(key)
+    data["model"]["api_key_preview"] = (
+        f"{key[:4]}...{key[-4:]}" if len(key) >= 10 else ("***" if key else "")
+    )
+    return data

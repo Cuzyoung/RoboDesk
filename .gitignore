@@ -1,0 +1,21 @@
+# Python
+__pycache__/
+*.py[cod]
+.venv/
+*.egg-info/
+dist/
+build/
+.pytest_cache/
+
+# Node / Web
+web/node_modules/
+web/dist/
+*.tsbuildinfo
+
+# Local workspace runtime state & secrets
+workspace/
+.robodesk/
+.env
+*.db
+*.db-wal
+*.db-shm

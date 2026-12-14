@@ -1,0 +1,112 @@
+export type AssetKind = "project" | "dataset" | "paper" | "repo" | "note" | "artifact";
+export type ViewKind = "overview" | "data" | "papers" | "code" | "mind";
+
+export interface Asset {
+  id: string;
+  kind: AssetKind;
+  project_id?: string | null;
+  title: string;
+  uri?: string | null;
+  summary: string;
+  tags: string[];
+  meta: Record<string, any>;
+  body: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface AssetLink {
+  id: string;
+  source_id: string;
+  target_id: string;
+  relation: string;
+  created_at: string;
+}
+
+export interface ViewportContext {
+  view: ViewKind;
+  projectId?: string;
+  datasetId?: string;
+  episodeId?: string;
+  timeRange?: [number, number];
+  highlightRange?: [number, number];
+  selectedSignals?: string[];
+  paperId?: string;
+  page?: number;
+  selection?: string;
+  repoId?: string;
+  filePath?: string;
+  line?: number;
+  noteId?: string;
+  artifactId?: string;
+}
+
+export interface EpisodeSummary {
+  id: string;
+  label: string;
+  task: string;
+  success?: boolean | null;
+  notes: string;
+  num_steps: number;
+  duration_sec: number;
+  fps: number;
+  channels: string[];
+  cameras: string[];
+}
+
+export interface SignalSeries {
+  t: number[];
+  v: number[];
+  raw_count: number;
+  min?: number;
+  max?: number;
+  mean?: number;
+}
+
+export interface SignalPayload {
+  episode_id: string;
+  t_min: number;
+  t_max: number;
+  total_steps?: number;
+  series: Record<string, SignalSeries>;
+}
+
+export interface ChatMessage {
+  id: string;
+  session_id: string;
+  role: "user" | "assistant";
+  content: string;
+  viewport?: ViewportContext;
+  tool_calls?: Array<{ name: string; args?: any; result?: any }>;
+  ui_actions?: UIAction[];
+  created_at: string;
+}
+
+export interface UIAction {
+  action: "navigate" | "highlight_time_range" | "open_artifact" | "jump_to_code";
+  payload: Record<string, any>;
+}
+
+export interface SkillInfo {
+  name: string;
+  category: string;
+  maturity: string;
+  description: string;
+  capabilities: string[];
+  tags: string[];
+}
+
+export interface PublicConfig {
+  workspace_name: string;
+  workspace_root: string;
+  research_directions: string[];
+  editor_command: string;
+  model: {
+    provider: "local_heuristic" | "openai" | "anthropic" | "gemini" | "ollama";
+    base_url: string;
+    model: string;
+    temperature: number;
+    has_api_key: boolean;
+    api_key_preview: string;
+  };
+}
