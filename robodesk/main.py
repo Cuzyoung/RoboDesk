@@ -432,6 +432,10 @@ def create_app(workspace_root: Path | str | None = None, seed_demo: bool = True,
         except Exception as exc:
             raise HTTPException(status_code=400, detail=str(exc)) from exc
 
+    @app.delete("/api/demo")
+    def clear_demo() -> dict[str, Any]:
+        return {"removed": workspace.clear_demo_assets()}
+
     @app.get("/api/curator/status")
     def curator_status() -> dict[str, Any]:
         return memory.curator_status()

@@ -295,8 +295,22 @@ export default function App() {
           onDeleteAsset={async (a) => {
             if (!window.confirm(`确定从桌面移除「${a.title}」吗？（不会删除你电脑上的原始文件）`)) return;
             await api.deleteAsset(a.id);
-            if (a.kind === "project") setActiveProjectId(undefined);
+            if (a.kind === "project") { setActiveProjectId(undefined); setViewport({ view: "chat" }); }
+            else setViewport((v) => ({
+              ...v,
+              datasetId: v.datasetId === a.id ? undefined : v.datasetId,
+              repoId: v.repoId === a.id ? undefined : v.repoId,
+              paperId: v.paperId === a.id ? undefined : v.paperId,
+              noteId: v.noteId === a.id ? undefined : v.noteId,
+            }));
             await refreshAll(a.kind === "project" ? undefined : activeProjectId);
+          }}
+          onClearDemo={async () => {
+            if (!window.confirm("一键清空所有内置示例数据（Demo 轨迹、示例代码、示例论文、示例笔记与示例项目）？清空后不会再自动恢复。")) return;
+            await api.clearDemo();
+            setActiveProjectId(undefined);
+            setViewport({ view: "chat" });
+            await refreshAll(undefined);
           }}
           onSelectSession={setSessionId}
           onNewSession={async () => {

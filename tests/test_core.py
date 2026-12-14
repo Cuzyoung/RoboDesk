@@ -206,6 +206,8 @@ def test_full_workbench_api(tmp_path: Path) -> None:
     mm = c_db.get_asset(upd["mindmap_id"])
     assert mm and sum(1 for ln in mm["body"].splitlines() if ln.strip().startswith("-")) <= 26
     assert client.get("/api/curator/status").status_code == 200
+    assert client.delete("/api/demo").json()["removed"] >= 1
+    assert not any((a.get("tags") or []) and "demo" in a["tags"] for a in client.get("/api/assets").json()["items"])
 
 
 def test_core_loc_never_exceeds_7000() -> None:

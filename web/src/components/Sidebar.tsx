@@ -33,7 +33,11 @@ interface Props {
   onOpenArtifact: (a: Asset) => void;
   onOpenSettings: () => void;
   onOpenCreate: (kind: "project" | "dataset" | "paper" | "repo" | "note") => void;
+  onClearDemo: () => void;
 }
+
+const isDemoAsset = (a: Asset) =>
+  (a.tags || []).includes("demo") || (a.uri || "").includes("/demo_data/") || a.title.includes("(Demo") || a.title.startsWith("Bimanual Peg-in-Hole") || a.title === "假设：训练前过滤夹爪闭合速度尖峰";
 
 export function Sidebar({
   width,
@@ -54,9 +58,11 @@ export function Sidebar({
   onOpenArtifact,
   onOpenSettings,
   onOpenCreate,
+  onClearDemo,
 }: Props) {
   const byKind = (k: Asset["kind"]) => projectAssets.filter((a) => a.kind === k);
   const activeProj = projects.find((p) => p.id === activeProjectId);
+  const hasDemo = [...projects, ...projectAssets].some(isDemoAsset);
   const folderHint = activeProj?.uri?.replace("local://", "") || "";
 
   return (
@@ -78,9 +84,10 @@ export function Sidebar({
             onChange={(e) => onSelectProject(e.target.value)}
             className="min-w-0 flex-1 rounded-lg border border-zinc-700 bg-zinc-900 px-2.5 py-2 text-sm font-semibold text-white focus:border-sky-500 focus:outline-none"
           >
+            {projects.length === 0 && <option value="">（暂无项目，点右上角新建）</option>}
             {projects.map((p) => (
               <option key={p.id} value={p.id}>
-                📁 {p.title}
+                📁 {isDemoAsset(p) && !p.title.includes("示例") ? `[示例] ${p.title}` : p.title}
               </option>
             ))}
           </select>
@@ -141,8 +148,15 @@ export function Sidebar({
 
         {/* 3. Folders & Assets Scoped Inside Active Project */}
         <div className="border-t border-zinc-800/80 pt-3">
-          <div className="mb-2.5 flex items-center gap-1.5 px-1 text-xs font-semibold text-zinc-400">
-            <Folder className="h-3.5 w-3.5 text-sky-400" /> 本项目关联目录与资料
+          <div className="mb-2.5 flex items-center justify-between px-1">
+            <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-zinc-400">
+              <Folder className="h-3.5 w-3.5 text-sky-400" /> 本项目关联目录与资料
+            </span>
+            {hasDemo && (
+              <button onClick={onClearDemo} className="rounded bg-amber-500/15 px-1.5 py-0.5 text-[11px] font-medium text-amber-300 hover:bg-amber-500/25">
+                清空示例
+              </button>
+            )}
           </div>
           <div className="space-y-3">
             <FolderGroup title="轨迹目录" icon={Database} items={byKind("dataset")} activeId={viewport.view === "data" ? viewport.datasetId : undefined} onHeaderClick={() => onNavigate({ view: "data" })} onAdd={() => onOpenCreate("dataset")} onSelect={(a) => onNavigate({ view: "data", datasetId: a.id, episodeId: undefined })} onDelete={onDeleteAsset} />
@@ -197,8 +211,9 @@ function FolderGroup({
       <div className="space-y-0.5">
         {items.slice(0, 8).map((a) => (
           <div key={a.id} className={`group flex items-center justify-between rounded-lg px-2 py-1 ${activeId === a.id ? "bg-zinc-800 text-white" : "text-zinc-300 hover:bg-zinc-900"}`}>
-            <button onClick={() => onSelect(a)} title={a.uri?.replace("local://", "") || a.title} className="min-w-0 flex-1 truncate text-left text-sm">
-              {a.title}
+            <button onClick={() => onSelect(a)} title={a.uri?.replace("local://", "") || a.title} className="flex min-w-0 flex-1 items-center gap-1.5 text-left text-sm">
+              {isDemoAsset(a) && <span className="shrink-0 rounded bg-amber-500/20 px-1 py-0.5 text-[10px] font-medium text-amber-300">示例</span>}
+              <span className="truncate">{a.title}</span>
             </button>
             <button onClick={() => onDelete(a)} title="移出桌面（不删电脑原文件）" className="ml-1 rounded p-1 text-zinc-500 opacity-40 hover:text-rose-400 group-hover:opacity-100">
               <Trash2 className="h-3.5 w-3.5" />

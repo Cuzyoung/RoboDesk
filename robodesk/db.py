@@ -238,13 +238,18 @@ class Database:
 
     def delete_asset(self, asset_id: str) -> bool:
         with self.connect() as conn:
-            cur = conn.execute("DELETE FROM assets WHERE id = ?", (asset_id,))
-            conn.execute("DELETE FROM assets_fts WHERE asset_id = ?", (asset_id,))
-            conn.execute(
-                "DELETE FROM links WHERE source_id = ? OR target_id = ?",
-                (asset_id, asset_id),
-            )
-            return cur.rowcount > 0
+            row = conn.execute("SELECT kind FROM assets WHERE id = ?", (asset_id,)).fetchone()
+            if not row:
+                return False
+            ids = [asset_id]
+            if row["kind"] == "project":
+                ids.extend(r["id"] for r in conn.execute("SELECT id FROM assets WHERE project_id = ?", (asset_id,)).fetchall())
+                conn.execute("DELETE FROM sessions WHERE project_id = ?", (asset_id,))
+            ph = ",".join("?" * len(ids))
+            conn.execute(f"DELETE FROM assets WHERE id IN ({ph})", ids)
+            conn.execute(f"DELETE FROM assets_fts WHERE asset_id IN ({ph})", ids)
+            conn.execute(f"DELETE FROM links WHERE source_id IN ({ph}) OR target_id IN ({ph})", (*ids, *ids))
+            return True
 
     def search_assets(
         self, query: str, kind: str | None = None, limit: int = 30

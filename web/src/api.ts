@@ -136,6 +136,7 @@ export const api = {
       body: JSON.stringify({ rating, note }),
     }),
 
+  clearDemo: () => req<{ removed: number }>("/api/demo", { method: "DELETE" }),
   curatorStatus: () =>
     req<{ is_curating: boolean; at: string; updated: boolean; summary: string; mounted: string[]; mindmap_id: string | null }>("/api/curator/status"),
 
