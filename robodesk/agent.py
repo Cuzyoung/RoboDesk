@@ -125,38 +125,26 @@ class RoboticsAgent:
 
         if name == "run_python_analysis":
             aid = new_id("ana")
-            work_dir = self.paths.analyses_dir / aid
             env_extra = {"ROBODOSK_WORKSPACE": str(self.paths.root)}
             target_id = args.get("target_asset_id")
-            if target_id:
-                target = self.db.get_asset(target_id)
-                if target and target.get("uri"):
-                    p = resolve_local_uri(target["uri"])
-                    if p:
-                        env_extra["TARGET_ASSET_PATH"] = str(p)
+            target = self.db.get_asset(target_id) if target_id else None
+            proj_id = target.get("project_id") if target else None
+            work_dir = self.paths.project_dir(proj_id) / "analyses" / aid
+            if target and target.get("uri"):
+                p = resolve_local_uri(target["uri"])
+                if p:
+                    env_extra["TARGET_ASSET_PATH"] = str(p)
             res = self.runner.run_python(args["code"], work_dir, env_extra=env_extra, timeout_sec=30)
             title = args.get("title") or "Python Analysis"
-            body = (
-                f"# {title}\n\n"
-                f"**Status**: {'OK' if res.ok else 'FAILED'} ({res.duration_sec}s)\n\n"
-                f"## Output\n```\n{res.stdout or '(no stdout)'}\n```\n"
-            )
+            body = f"# {title}\n\n**Status**: {'OK' if res.ok else 'FAILED'} ({res.duration_sec}s)\n\n## Output\n```\n{res.stdout or '(no stdout)'}\n```\n"
             if res.stderr:
                 body += f"\n## Stderr\n```\n{res.stderr}\n```\n"
             body += f"\n## Script\n```python\n{args['code']}\n```\n"
             artifact = self.db.create_asset(
-                "artifact",
-                title,
+                "artifact", title, project_id=proj_id,
                 summary=(res.stdout.splitlines()[0] if res.stdout else "Analysis run")[:180],
                 tags=["python-analysis", "reproducible"],
-                meta={
-                    "artifact_type": "python_analysis",
-                    "ok": res.ok,
-                    "duration_sec": res.duration_sec,
-                    "work_dir": str(work_dir),
-                    "script_path": res.script_path,
-                    "output_files": res.output_files,
-                },
+                meta={"artifact_type": "python_analysis", "ok": res.ok, "duration_sec": res.duration_sec, "work_dir": str(work_dir), "script_path": res.script_path, "output_files": res.output_files},
                 body=body,
             )
             if target_id and self.db.get_asset(target_id):

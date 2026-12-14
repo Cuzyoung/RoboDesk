@@ -209,6 +209,20 @@ def test_full_workbench_api(tmp_path: Path) -> None:
     assert client.delete("/api/demo").json()["removed"] >= 1
     assert not any((a.get("tags") or []) and "demo" in a["tags"] for a in client.get("/api/assets").json()["items"])
 
+    # Per-project generated storage & deletion safety: deletes own note files, NEVER deletes external dirs
+    p_obj = client.post("/api/assets", json={"kind": "project", "title": "My Real Proj"}).json()
+    n_obj = client.post("/api/assets", json={"kind": "note", "title": "Gen Note", "project_id": p_obj["id"], "body": "# Hi"}).json()
+    gen_file = tmp_path / "ws" / ".robodesk" / "projects" / p_obj["id"] / "notes" / f"{n_obj['id']}.md"
+    assert gen_file.is_file()
+    r_del_note = client.delete(f"/api/assets/{n_obj['id']}").json()
+    assert r_del_note["mode"] == "deleted_generated" and r_del_note["disk_deleted"] is True and not gen_file.exists()
+    ext_dir = tmp_path / "user_real_repo"
+    ext_dir.mkdir()
+    (ext_dir / "train.py").write_text("print(1)\n", encoding="utf-8")
+    r_obj = client.post("/api/assets", json={"kind": "repo", "title": "user_real_repo", "path": str(ext_dir), "project_id": p_obj["id"]}).json()
+    r_del_repo = client.delete(f"/api/assets/{r_obj['id']}").json()
+    assert r_del_repo["mode"] == "unmounted_only" and r_del_repo["disk_deleted"] is False and (ext_dir / "train.py").is_file()
+
 
 def test_core_loc_never_exceeds_7000() -> None:
     root = Path(__file__).resolve().parent.parent

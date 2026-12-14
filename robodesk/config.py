@@ -113,28 +113,39 @@ class WorkspacePaths:
         self.db_path = self.meta_dir / "robodesk.db"
         self.config_path = self.meta_dir / "config.yaml"
         self.memory_dir = self.meta_dir / "memory"
+        self.projects_dir = self.meta_dir / "projects"
         self.notes_dir = self.meta_dir / "notes"
         self.cards_dir = self.meta_dir / "cards"
         self.analyses_dir = self.meta_dir / "analyses"
         self.demo_dir = self.meta_dir / "demo_data"
-        self.skills_dirs = [
-            self.repo_root / "skills",
-            self.meta_dir / "skills",
-        ]
+        self.skills_dirs = [self.repo_root / "skills", self.meta_dir / "skills"]
 
     def ensure(self) -> None:
-        for d in (
-            self.root,
-            self.meta_dir,
-            self.memory_dir,
-            self.notes_dir,
-            self.cards_dir,
-            self.analyses_dir,
-            self.cache_dir,
-            self.cache_dir / "papers",
-            self.meta_dir / "skills",
-        ):
+        for d in (self.root, self.meta_dir, self.memory_dir, self.projects_dir, self.notes_dir, self.cards_dir, self.analyses_dir, self.cache_dir, self.cache_dir / "papers", self.meta_dir / "skills"):
             d.mkdir(parents=True, exist_ok=True)
+
+    def project_dir(self, project_id: str | None) -> Path:
+        safe_pid = (project_id or "_unscoped").replace("/", "_").replace("..", "_")
+        d = self.projects_dir / safe_pid
+        d.mkdir(parents=True, exist_ok=True)
+        return d
+
+    def safe_delete_generated(self, target: Path | str | None) -> bool:
+        """Code-enforced guard: ONLY deletes RoboDesk's own generated files inside .robodesk/."""
+        if not target:
+            return False
+        p = Path(target).expanduser()
+        if not p.exists() or p.is_symlink():
+            return False
+        resolved = p.resolve()
+        allowed = (self.projects_dir.resolve(), self.notes_dir.resolve(), self.analyses_dir.resolve(), self.demo_dir.resolve())
+        if not any(resolved == root or root in resolved.parents for root in allowed):
+            return False
+        if resolved.is_dir():
+            shutil.rmtree(resolved, ignore_errors=True)
+        else:
+            resolved.unlink(missing_ok=True)
+        return True
 
 
 def load_config(paths: WorkspacePaths) -> AppConfig:

@@ -224,9 +224,10 @@ def create_app(workspace_root: Path | str | None = None, seed_demo: bool = True,
 
     @app.delete("/api/assets/{asset_id}")
     def remove_asset(asset_id: str) -> dict[str, Any]:
-        if not db.delete_asset(asset_id):
+        res = workspace.delete_asset_safely(asset_id)
+        if not res:
             raise HTTPException(status_code=404, detail="Asset not found")
-        return {"deleted": True}
+        return res
 
     @app.get("/api/links")
     def get_links(asset_id: str | None = None) -> dict[str, Any]:
@@ -253,22 +254,10 @@ def create_app(workspace_root: Path | str | None = None, seed_demo: bool = True,
     @app.get("/api/datasets/{dataset_id}/episodes")
     def dataset_episodes(dataset_id: str, limit: int = 200, offset: int = 0) -> dict[str, Any]:
         asset, p, adapter = _resolve_dataset(dataset_id)
-        return {
-            "dataset": asset,
-            "inspect": adapter.inspect(p),
-            "card": load_dataset_card(paths.cards_dir, dataset_id, p),
-            "episodes": adapter.list_episodes(p, limit=limit, offset=offset),
-        }
+        return {"dataset": asset, "inspect": adapter.inspect(p), "card": load_dataset_card(paths.cards_dir, dataset_id, p), "episodes": adapter.list_episodes(p, limit=limit, offset=offset)}
 
     @app.get("/api/datasets/{dataset_id}/episodes/{episode_id}/signals")
-    def dataset_signals(
-        dataset_id: str,
-        episode_id: str,
-        keys: str | None = None,
-        t_start: float | None = None,
-        t_end: float | None = None,
-        max_points: int = Query(default=1200, ge=50, le=5000),
-    ) -> dict[str, Any]:
+    def dataset_signals(dataset_id: str, episode_id: str, keys: str | None = None, t_start: float | None = None, t_end: float | None = None, max_points: int = Query(default=1200, ge=50, le=5000)) -> dict[str, Any]:
         _, p, adapter = _resolve_dataset(dataset_id)
         key_list = [k.strip() for k in keys.split(",") if k.strip()] if keys else None
         try:
@@ -280,9 +269,7 @@ def create_app(workspace_root: Path | str | None = None, seed_demo: bool = True,
     def update_dataset_card(dataset_id: str, card: dict[str, Any]) -> dict[str, Any]:
         asset, _, _ = _resolve_dataset(dataset_id)
         saved = save_dataset_card(paths.cards_dir, dataset_id, card)
-        meta = dict(asset.get("meta") or {})
-        meta["card"] = saved
-        db.update_asset(dataset_id, meta=meta)
+        db.update_asset(dataset_id, meta={**(asset.get("meta") or {}), "card": saved})
         return {"card": saved}
 
     @app.get("/api/datasets/{dataset_id}/episodes/{episode_id}/media/{camera}")
@@ -301,17 +288,8 @@ def create_app(workspace_root: Path | str | None = None, seed_demo: bool = True,
         if not paper or paper["kind"] != "paper":
             raise HTTPException(status_code=404, detail="Paper not found")
         p = resolve_local_uri(paper["uri"])
-        pages = (
-            extract_pdf_pages(p, paths.cache_dir / "papers" / f"{paper_id}.json")
-            if p and p.exists()
-            else [{"page": 1, "text": paper.get("body", "")}]
-        )
-        return {
-            "paper": paper,
-            "is_pdf": bool(p and p.exists() and p.suffix.lower() == ".pdf"),
-            "pages": pages,
-            "card_schema": PAPER_CARD_FIELDS,
-        }
+        pages = extract_pdf_pages(p, paths.cache_dir / "papers" / f"{paper_id}.json") if p and p.exists() else [{"page": 1, "text": paper.get("body", "")}]
+        return {"paper": paper, "is_pdf": bool(p and p.exists() and p.suffix.lower() == ".pdf"), "pages": pages, "card_schema": PAPER_CARD_FIELDS}
 
     @app.get("/api/papers/{paper_id}/pdf")
     def paper_pdf(paper_id: str):

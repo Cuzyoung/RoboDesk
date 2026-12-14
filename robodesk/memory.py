@@ -355,7 +355,9 @@ class MemoryService:
     # --- Notes & Legacy Session Consolidation ---
 
     def sync_note_file_and_links(self, note: dict[str, Any]) -> list[str]:
-        note_path = self.paths.notes_dir / f"{note['id']}.md"
+        ndir = self.paths.project_dir(note.get("project_id")) / "notes"
+        ndir.mkdir(parents=True, exist_ok=True)
+        note_path = ndir / f"{note['id']}.md"
         tags_str = ", ".join(note.get("tags") or [])
         note_path.write_text(f"---\nid: {note['id']}\ntitle: {note['title']}\ntags: [{tags_str}]\nupdated_at: {note['updated_at']}\n---\n\n{note.get('body', '')}\n", encoding="utf-8")
         refs = sorted(set(LINK_PATTERN.findall(note.get("body", ""))))

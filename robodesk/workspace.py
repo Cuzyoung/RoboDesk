@@ -188,12 +188,30 @@ class WorkspaceManager:
         self.db.create_session("具身科研新对话", project_id=project["id"])
         return True
 
+    def delete_asset_safely(self, asset_id: str) -> dict[str, Any] | None:
+        """Delete DB index; ONLY remove RoboDesk-generated files under .robodesk/projects/, NEVER external user files."""
+        asset = self.db.get_asset(asset_id)
+        if not asset or not self.db.delete_asset(asset_id):
+            return None
+        kind, disk_deleted = asset["kind"], False
+        if kind == "project":
+            disk_deleted = self.paths.safe_delete_generated(self.paths.projects_dir / asset_id)
+        elif kind == "note":
+            p1 = self.paths.safe_delete_generated(self.paths.projects_dir / (asset.get("project_id") or "_unscoped") / "notes" / f"{asset_id}.md")
+            p2 = self.paths.safe_delete_generated(self.paths.notes_dir / f"{asset_id}.md")
+            disk_deleted = p1 or p2
+        elif kind == "artifact":
+            disk_deleted = self.paths.safe_delete_generated((asset.get("meta") or {}).get("work_dir"))
+        mode = "deleted_generated" if kind in ("project", "note", "artifact") else "unmounted_only"
+        return {"deleted": True, "kind": kind, "mode": mode, "disk_deleted": disk_deleted}
+
     def clear_demo_assets(self) -> int:
-        """Remove all built-in example/demo assets and prevent auto re-seeding."""
+        """Remove all built-in example/demo assets + demo_data dir and prevent auto re-seeding."""
         (self.paths.meta_dir / ".demo_seeded").write_text("cleared\n", encoding="utf-8")
         removed = 0
         for a in self.db.list_assets(limit=500):
             is_demo = "demo" in (a.get("tags") or []) or "/demo_data/" in (a.get("uri") or "") or a["title"].startswith("Bimanual Peg-in-Hole") or "(Demo" in a["title"] or a["title"] == "假设：训练前过滤夹爪闭合速度尖峰"
-            if is_demo and self.db.delete_asset(a["id"]):
+            if is_demo and self.delete_asset_safely(a["id"]):
                 removed += 1
+        self.paths.safe_delete_generated(self.paths.demo_dir)
         return removed

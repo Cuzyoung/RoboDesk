@@ -11,6 +11,7 @@ import {
   Settings,
   Sparkles,
   Trash2,
+  X,
 } from "lucide-react";
 import type { Asset, ViewportContext } from "../types";
 
@@ -159,9 +160,9 @@ export function Sidebar({
             )}
           </div>
           <div className="space-y-3">
-            <FolderGroup title="轨迹目录" icon={Database} items={byKind("dataset")} activeId={viewport.view === "data" ? viewport.datasetId : undefined} onHeaderClick={() => onNavigate({ view: "data" })} onAdd={() => onOpenCreate("dataset")} onSelect={(a) => onNavigate({ view: "data", datasetId: a.id, episodeId: undefined })} onDelete={onDeleteAsset} />
-            <FolderGroup title="代码目录" icon={Code2} items={byKind("repo")} activeId={viewport.view === "code" ? viewport.repoId : undefined} onHeaderClick={() => onNavigate({ view: "code" })} onAdd={() => onOpenCreate("repo")} onSelect={(a) => onNavigate({ view: "code", repoId: a.id, filePath: undefined, line: undefined })} onDelete={onDeleteAsset} />
-            <FolderGroup title="论文" icon={FileText} items={byKind("paper")} activeId={viewport.view === "papers" ? viewport.paperId : undefined} onHeaderClick={() => onNavigate({ view: "papers" })} onAdd={() => onOpenCreate("paper")} onSelect={(a) => onNavigate({ view: "papers", paperId: a.id })} onDelete={onDeleteAsset} />
+            <FolderGroup title="轨迹目录" icon={Database} items={byKind("dataset")} activeId={viewport.view === "data" ? viewport.datasetId : undefined} unmountOnly onHeaderClick={() => onNavigate({ view: "data" })} onAdd={() => onOpenCreate("dataset")} onSelect={(a) => onNavigate({ view: "data", datasetId: a.id, episodeId: undefined })} onDelete={onDeleteAsset} />
+            <FolderGroup title="代码目录" icon={Code2} items={byKind("repo")} activeId={viewport.view === "code" ? viewport.repoId : undefined} unmountOnly onHeaderClick={() => onNavigate({ view: "code" })} onAdd={() => onOpenCreate("repo")} onSelect={(a) => onNavigate({ view: "code", repoId: a.id, filePath: undefined, line: undefined })} onDelete={onDeleteAsset} />
+            <FolderGroup title="论文" icon={FileText} items={byKind("paper")} activeId={viewport.view === "papers" ? viewport.paperId : undefined} unmountOnly onHeaderClick={() => onNavigate({ view: "papers" })} onAdd={() => onOpenCreate("paper")} onSelect={(a) => onNavigate({ view: "papers", paperId: a.id })} onDelete={onDeleteAsset} />
             <FolderGroup title="笔记 / 导图" icon={Brain} items={byKind("note")} activeId={viewport.view === "mind" || viewport.view === "mindmap" ? viewport.noteId : undefined} onHeaderClick={() => onNavigate({ view: "mindmap" })} onAdd={() => onOpenCreate("note")} onSelect={(a) => onNavigate({ view: "mindmap", noteId: a.id })} onDelete={onDeleteAsset} />
             {byKind("artifact").length > 0 && (
               <FolderGroup title="分析产物" icon={Sparkles} items={byKind("artifact")} onSelect={onOpenArtifact} onDelete={onDeleteAsset} />
@@ -187,19 +188,15 @@ export function Sidebar({
 }
 
 function FolderGroup({
-  title, icon: Icon, items, activeId, onHeaderClick, onAdd, onSelect, onDelete,
+  title, icon: Icon, items, activeId, unmountOnly, onHeaderClick, onAdd, onSelect, onDelete,
 }: {
-  title: string; icon: any; items: Asset[]; activeId?: string;
+  title: string; icon: any; items: Asset[]; activeId?: string; unmountOnly?: boolean;
   onHeaderClick?: () => void; onAdd?: () => void; onSelect: (a: Asset) => void; onDelete: (a: Asset) => void;
 }) {
   return (
     <div>
       <div className="mb-1 flex items-center justify-between px-1">
-        <button
-          type="button"
-          onClick={onHeaderClick}
-          className="inline-flex items-center gap-1.5 text-xs font-medium text-zinc-400 hover:text-sky-300"
-        >
+        <button type="button" onClick={onHeaderClick} className="inline-flex items-center gap-1.5 text-xs font-medium text-zinc-400 hover:text-sky-300">
           <Icon className="h-3.5 w-3.5" /> {title} ({items.length})
         </button>
         {onAdd && (
@@ -215,8 +212,12 @@ function FolderGroup({
               {isDemoAsset(a) && <span className="shrink-0 rounded bg-amber-500/20 px-1 py-0.5 text-[10px] font-medium text-amber-300">示例</span>}
               <span className="truncate">{a.title}</span>
             </button>
-            <button onClick={() => onDelete(a)} title="移出桌面（不删电脑原文件）" className="ml-1 rounded p-1 text-zinc-500 opacity-40 hover:text-rose-400 group-hover:opacity-100">
-              <Trash2 className="h-3.5 w-3.5" />
+            <button
+              onClick={() => onDelete(a)}
+              title={unmountOnly ? "仅移出桌面显示（绝不删电脑原文件）" : "删除框架生成的产物文件（位于 .robodesk/projects/）"}
+              className="ml-1 rounded p-1 text-zinc-500 opacity-45 hover:text-rose-400 group-hover:opacity-100"
+            >
+              {unmountOnly ? <X className="h-3.5 w-3.5" /> : <Trash2 className="h-3.5 w-3.5" />}
             </button>
           </div>
         ))}

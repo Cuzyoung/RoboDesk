@@ -293,7 +293,12 @@ export default function App() {
             refreshAll(id);
           }}
           onDeleteAsset={async (a) => {
-            if (!window.confirm(`确定从桌面移除「${a.title}」吗？（不会删除你电脑上的原始文件）`)) return;
+            const msg = a.kind === "project"
+              ? `移除项目「${a.title}」？（将清理该项目的桌面记录及 .robodesk/projects/ 下框架自产的笔记/分析产物，绝不删除你的原始文件夹与长期记忆）`
+              : a.kind === "note" || a.kind === "artifact"
+              ? `删除框架生成的产物「${a.title}」？（将同时清理 .robodesk/projects/ 下对应文件）`
+              : `仅从桌面取消挂载「${a.title}」？（绝不删除你电脑上的原始文件）`;
+            if (!window.confirm(msg)) return;
             await api.deleteAsset(a.id);
             if (a.kind === "project") { setActiveProjectId(undefined); setViewport({ view: "chat" }); }
             else setViewport((v) => ({
