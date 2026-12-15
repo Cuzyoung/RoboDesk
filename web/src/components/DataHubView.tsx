@@ -135,6 +135,7 @@ export function AssetFileExplorer({
   assetTitle,
   files,
   initialPath,
+  requestedPath,
   onQuickAsk,
   onSelectFile,
 }: {
@@ -142,6 +143,7 @@ export function AssetFileExplorer({
   assetTitle: string;
   files: AssetFileItem[];
   initialPath?: string | null;
+  requestedPath?: string;
   onQuickAsk?: (prompt: string) => void;
   onSelectFile?: (rel: string) => void;
 }) {
@@ -158,7 +160,20 @@ export function AssetFileExplorer({
     return c;
   }, [files]);
 
+  const makeItem = (rel: string): AssetFileItem => {
+    const ext = rel.includes(".") ? "." + rel.split(".").pop()!.toLowerCase() : "";
+    const kind = [".mp4", ".mov", ".webm", ".mkv", ".avi"].includes(ext) ? "video" : ext === ".pdf" ? "pdf" : [".png", ".jpg", ".jpeg", ".gif", ".svg", ".webp"].includes(ext) ? "image" : [".tex", ".bib", ".sty", ".cls"].includes(ext) ? "tex" : [".hdf5", ".h5", ".npz", ".npy", ".parquet", ".mcap", ".bag"].includes(ext) ? "data" : "code";
+    return { path: rel, name: rel.split("/").pop(), ext, kind, size: 0, is_text: !["video", "pdf", "image", "data"].includes(kind) };
+  };
+
   useEffect(() => {
+    if (requestedPath && requestedPath !== activeFile?.path) {
+      setActiveFile(files.find((f) => f.path === requestedPath) || makeItem(requestedPath));
+    }
+  }, [requestedPath, files]);
+
+  useEffect(() => {
+    if (requestedPath) return;
     const pick = (initialPath ? files.find((f) => f.path === initialPath) : null)
       || files.find((f) => f.kind === "video")
       || files.find((f) => f.kind === "pdf")
@@ -170,12 +185,13 @@ export function AssetFileExplorer({
 
   useEffect(() => {
     if (!activeFile) { setTextData(""); return; }
-    onSelectFile?.(activeFile.path);
     if (activeFile.is_text && !["pdf", "video", "image"].includes(activeFile.kind)) {
       setLoadingText(true);
       api.assetText(assetId, activeFile.path).then((r) => setTextData(r.content)).catch(() => setTextData("Unable to read file.")).finally(() => setLoadingText(false));
     } else setTextData("");
   }, [assetId, activeFile?.path]);
+
+  const pickFile = (f: AssetFileItem) => { setActiveFile(f); onSelectFile?.(f.path); };
 
   const [remoteFiltered, setRemoteFiltered] = useState<AssetFileItem[] | null>(null);
   useEffect(() => {
@@ -235,7 +251,7 @@ export function AssetFileExplorer({
         </div>
         <div className="flex-1 overflow-y-auto p-1.5">
           {showTree ? (
-            <DirectoryTree assetId={assetId} selectedPath={activeFile?.path} onSelectFile={setActiveFile} />
+            <DirectoryTree assetId={assetId} selectedPath={activeFile?.path} onSelectFile={pickFile} />
           ) : filtered.length === 0 ? (
             <div className="p-4 text-center text-xs text-zinc-500">No matching files</div>
           ) : (
@@ -247,7 +263,7 @@ export function AssetFileExplorer({
                 return (
                   <button
                     key={f.path}
-                    onClick={() => setActiveFile(f)}
+                    onClick={() => pickFile(f)}
                     title={f.path}
                     className={`flex w-full items-center justify-between gap-2 rounded-md px-2 py-1.5 text-left text-xs transition ${
                       activeFile?.path === f.path ? "bg-sky-500/15 text-white ring-1 ring-sky-500/40" : "text-zinc-300 hover:bg-zinc-900"
@@ -382,7 +398,7 @@ export function DataHubView({ datasets, viewport, onUpdateViewport, onOpenCreate
         </div>
         <button onClick={onOpenCreate} className="rounded-lg border border-zinc-700 bg-zinc-900 px-3 py-1.5 text-xs text-zinc-200 hover:border-sky-500/50">+ Mount Folder</button>
       </div>
-      {err ? <div className="p-6 text-sm text-rose-300">{err}</div> : <AssetFileExplorer assetId={activeId} assetTitle={activeDs.title} files={files} onQuickAsk={onQuickAsk} />}
+      {err ? <div className="p-6 text-sm text-rose-300">{err}</div> : <AssetFileExplorer assetId={activeId} assetTitle={activeDs.title} files={files} requestedPath={viewport.filePath} onQuickAsk={onQuickAsk} />}
     </div>
   );
 }

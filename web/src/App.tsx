@@ -161,6 +161,16 @@ export default function App() {
     setExternalPrompt((prev) => ({ text, seq: (prev?.seq || 0) + 1 }));
   }, []);
 
+  const handleOpenFilePath = useCallback(async (rawPath: string) => {
+    try {
+      const res = await api.resolvePath(rawPath, activeProjectId);
+      if (!res.found || !res.asset_id || !res.view) return;
+      if (res.auto_mounted) await refreshAll(activeProjectId);
+      const idKey = res.view === "papers" ? "paperId" : res.view === "code" ? "repoId" : "datasetId";
+      setViewport((prev) => ({ ...prev, view: res.view as any, [idKey]: res.asset_id, filePath: res.rel_path || undefined, line: res.line || undefined }));
+    } catch { /* ignore unresolved paths */ }
+  }, [activeProjectId, refreshAll]);
+
   const handleUIAction = useCallback((act: UIAction) => {
     const p = act.payload || {};
     if (act.action === "highlight_time_range") {
@@ -473,6 +483,7 @@ export default function App() {
               }}
               onQuickConfig={quickUpdateModel}
               onUIAction={handleUIAction}
+              onOpenFilePath={handleOpenFilePath}
               onRefreshAll={() => { refreshAll(activeProjectId); pollCurator(activeProjectId); }}
               onOpenSettings={() => setSettingsOpen(true)}
               onOpenMind={() => updateViewport({ view: "mind" })}
@@ -503,20 +514,11 @@ export default function App() {
       {searchOpen && (
         <div className="fixed inset-0 z-50 flex items-start justify-center bg-black/65 pt-20">
           <div className="w-full max-w-xl rounded-2xl border border-zinc-700 bg-zinc-900 shadow-2xl">
-            <input
-              autoFocus
-              value={searchQ}
-              onChange={(e) => setSearchQ(e.target.value)}
-              placeholder="Search projects, datasets, papers, repos, notes, or artifacts..."
-              className="w-full border-b border-zinc-800 bg-transparent px-5 py-4 text-base text-zinc-100 focus:outline-none"
-            />
+            <input autoFocus value={searchQ} onChange={(e) => setSearchQ(e.target.value)} placeholder="Search projects, datasets, papers, repos, notes, or artifacts..." className="w-full border-b border-zinc-800 bg-transparent px-5 py-4 text-base text-zinc-100 focus:outline-none" />
             <div className="max-h-96 overflow-y-auto p-2.5">
               {searchHits.map((a) => (
                 <button key={a.id} onClick={() => openAsset(a)} className="flex w-full items-center justify-between rounded-xl px-3.5 py-2.5 text-left hover:bg-zinc-800">
-                  <div className="min-w-0">
-                    <div className="truncate text-sm font-medium text-zinc-100">{a.title}</div>
-                    <div className="truncate text-xs text-zinc-400">{a.summary}</div>
-                  </div>
+                  <div className="min-w-0"><div className="truncate text-sm font-medium text-zinc-100">{a.title}</div><div className="truncate text-xs text-zinc-400">{a.summary}</div></div>
                   <span className="mono ml-3 rounded bg-zinc-800 px-2 py-0.5 text-xs uppercase text-sky-300">{a.kind}</span>
                 </button>
               ))}
@@ -525,36 +527,14 @@ export default function App() {
         </div>
       )}
 
-      {createKind && (
-        <CreateAssetModal
-          kind={createKind}
-          projectId={activeProjectId}
-          onClose={() => setCreateKind(null)}
-          onCreated={async (asset) => {
-            setCreateKind(null);
-            await refreshAll(asset.kind === "project" ? asset.id : activeProjectId);
-            openAsset(asset);
-          }}
-        />
-      )}
-
-      {settingsOpen && config && (
-        <SettingsModal
-          config={config}
-          skills={skills}
-          onClose={() => setSettingsOpen(false)}
-          onSaved={(updated) => { setConfig(updated); setSettingsOpen(false); }}
-        />
-      )}
+      {createKind && <CreateAssetModal kind={createKind} projectId={activeProjectId} onClose={() => setCreateKind(null)} onCreated={async (asset) => { setCreateKind(null); await refreshAll(asset.kind === "project" ? asset.id : activeProjectId); openAsset(asset); }} />}
+      {settingsOpen && config && <SettingsModal config={config} skills={skills} onClose={() => setSettingsOpen(false)} onSaved={(updated) => { setConfig(updated); setSettingsOpen(false); }} />}
 
       {activeArtifact && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-6">
           <div className="flex max-h-[85vh] w-full max-w-3xl flex-col rounded-2xl border border-zinc-700 bg-zinc-900">
             <div className="flex items-center justify-between border-b border-zinc-800 px-5 py-4">
-              <div>
-                <h3 className="text-base font-semibold text-white">{activeArtifact.title}</h3>
-                <p className="text-sm text-zinc-400">{activeArtifact.summary}</p>
-              </div>
+              <div><h3 className="text-base font-semibold text-white">{activeArtifact.title}</h3><p className="text-sm text-zinc-400">{activeArtifact.summary}</p></div>
               <button onClick={() => setActiveArtifact(null)} className="text-zinc-400 hover:text-white"><X className="h-5 w-5" /></button>
             </div>
             <pre className="mono flex-1 overflow-auto whitespace-pre-wrap p-5 text-sm leading-relaxed text-zinc-100">{activeArtifact.body}</pre>
@@ -565,25 +545,9 @@ export default function App() {
   );
 }
 
-const KIND_LABELS = {
-  project: "New Research Project (optional local root folder)",
-  dataset: "Mount Dataset / Trajectory Folder",
-  paper: "Import Paper (PDF / Markdown)",
-  repo: "Mount Local Code Repository",
-  note: "New Note / Mind Map",
-};
+const KIND_LABELS = { project: "New Research Project (optional local root folder)", dataset: "Mount Dataset / Media Folder", paper: "Mount Paper (PDF, Markdown, or Overleaf Folder)", repo: "Mount Local Code Repository", note: "New Note / Mind Map" };
 
-function CreateAssetModal({
-  kind,
-  projectId,
-  onClose,
-  onCreated,
-}: {
-  kind: "project" | "dataset" | "paper" | "repo" | "note";
-  projectId?: string;
-  onClose: () => void;
-  onCreated: (a: Asset) => void;
-}) {
+function CreateAssetModal({ kind, projectId, onClose, onCreated }: { kind: "project" | "dataset" | "paper" | "repo" | "note"; projectId?: string; onClose: () => void; onCreated: (a: Asset) => void }) {
   const [title, setTitle] = useState("");
   const [path, setPath] = useState("");
   const [summary, setSummary] = useState("");
@@ -592,10 +556,7 @@ function CreateAssetModal({
 
   const loadDir = useCallback((dir?: string) => {
     if (kind === "note") return;
-    api.browseFs(dir, kind === "paper" ? "file" : "dir").then((res) => {
-      setFs(res);
-      if (kind !== "paper") setPath(res.current);
-    });
+    api.browseFs(dir, kind === "paper" ? "file" : "dir").then((res) => { setFs(res); setPath(res.current); });
   }, [kind]);
 
   useEffect(() => { loadDir(); }, [loadDir]);
@@ -604,14 +565,7 @@ function CreateAssetModal({
     e.preventDefault();
     setError("");
     try {
-      const a = await api.createAsset({
-        kind,
-        project_id: kind === "project" ? undefined : projectId,
-        title: title.trim() || path.split("/").pop() || `New ${kind}`,
-        path: path.trim() || undefined,
-        summary,
-        body: kind === "note" ? summary : "",
-      });
+      const a = await api.createAsset({ kind, project_id: kind === "project" ? undefined : projectId, title: title.trim() || path.split("/").pop() || `New ${kind}`, path: path.trim() || undefined, summary, body: kind === "note" ? summary : "" });
       onCreated(a);
     } catch (err: any) {
       setError(err.message);

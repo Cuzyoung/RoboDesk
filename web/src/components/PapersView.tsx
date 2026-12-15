@@ -88,6 +88,7 @@ export function PapersView({ papers, viewport, onUpdateViewport, onRefreshAssets
               assetTitle={content.paper.title}
               files={content.files}
               initialPath={content.files.find((f) => f.kind === "video")?.path || content.primary_pdf}
+              requestedPath={viewport.filePath}
               onQuickAsk={onQuickAsk}
               onSelectFile={(rel) => onUpdateViewport({ filePath: rel })}
             />

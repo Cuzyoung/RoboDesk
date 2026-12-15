@@ -94,6 +94,10 @@ def test_full_workbench_api(tmp_path: Path) -> None:
     assert ov_raw.status_code == 200 and ov_raw.content == b"FAKE_MP4_DATA"
     ov_tex = client.get(f"/api/assets/{ov_asset['id']}/text", params={"rel": "main.tex"}).json()
     assert "Hello world" in ov_tex["content"]
+    r_rel = client.post("/api/assets/resolve-path", json={"path": "movies/Movie_S1.mp4"}).json()
+    assert r_rel["found"] is True and r_rel["asset_id"] == ov_asset["id"] and r_rel["view"] == "papers" and r_rel["rel_path"] == "movies/Movie_S1.mp4"
+    r_abs = client.post("/api/assets/resolve-path", json={"path": f"file://{ov_dir}/main.tex#L2"}).json()
+    assert r_abs["found"] is True and r_abs["rel_path"] == "main.tex" and r_abs["line"] == 2
 
     repo_id = by_kind["repo"][0]["id"]
     tree = client.get(f"/api/repos/{repo_id}/tree").json()

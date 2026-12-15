@@ -50,6 +50,11 @@ export const api = {
   assetText: (assetId: string, rel: string) =>
     req<{ path: string; size: number; content: string }>(`/api/assets/${assetId}/text?rel=${encodeURIComponent(rel)}`),
   assetRawUrl: (assetId: string, rel: string) => `/api/assets/${assetId}/raw?rel=${encodeURIComponent(rel)}`,
+  resolvePath: (path: string, projectId?: string) =>
+    req<{ found: boolean; auto_mounted?: boolean; asset_id?: string; kind?: string; view?: string; rel_path?: string; line?: number }>(
+      "/api/assets/resolve-path",
+      { method: "POST", body: JSON.stringify({ path, project_id: projectId }) }
+    ),
 
   paperContent: (paperId: string) =>
     req<{ paper: Asset; is_dir: boolean; is_pdf: boolean; primary_pdf: string | null; files: Array<{ path: string; ext: string; kind: string; size: number; is_text: boolean }>; pages: Array<{ page: number; text: string }>; card_schema: [string, string][] }>(`/api/papers/${paperId}/content`),

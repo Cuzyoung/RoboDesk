@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-import argparse, asyncio, fcntl, json, os, pty, signal, struct, subprocess, termios, time
+import argparse, asyncio, fcntl, json, os, pty, re, signal, struct, subprocess, termios, time
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
@@ -15,7 +15,7 @@ from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel, Field
 
 from .agent import RoboticsAgent
-from .config import AppConfig, WorkspacePaths, load_config, public_config_dict, resolve_local_uri, save_config
+from .config import AppConfig, WorkspacePaths, is_forbidden_mount_path, load_config, public_config_dict, resolve_local_uri, save_config
 from .data_engine import create_default_adapter_registry, load_dataset_card, range_file_response, save_dataset_card
 from .db import Database
 from .doc_code import PAPER_CARD_FIELDS, build_repo_tree, extract_code_outline, extract_pdf_pages, find_primary_pdf, list_asset_files, list_dir_children, read_repo_file, resolve_safe_subfile, search_repo
@@ -230,6 +230,47 @@ def create_app(workspace_root: Path | str | None = None, seed_demo: bool = True,
         p = resolve_local_uri(asset.get("uri"))
         if not p or not p.exists(): raise HTTPException(status_code=404, detail="Local path missing on disk")
         return asset, p
+
+    @app.post("/api/assets/resolve-path")
+    def resolve_asset_path(body: dict[str, Any]) -> dict[str, Any]:
+        raw = str(body.get("path") or "").strip()
+        proj_id = body.get("project_id")
+        line = body.get("line")
+        if raw.startswith("file://"):
+            raw = raw[7:]
+        m_ln = re.search(r"(?:#L|:)(\d+)(?:[-–]\d+)?$", raw)
+        if m_ln:
+            line = line or int(m_ln.group(1))
+            raw = raw[: m_ln.start()]
+        if not raw:
+            return {"found": False}
+        view_map = {"paper": "papers", "dataset": "data", "repo": "code"}
+        all_a = [a for a in db.list_assets(limit=200) if a["kind"] in view_map and a.get("uri")]
+        ordered = [a for a in all_a if proj_id and a.get("project_id") == proj_id] + [a for a in all_a if not proj_id or a.get("project_id") != proj_id]
+        is_abs = raw.startswith("/") or raw.startswith("~")
+        cand = Path(raw).expanduser().resolve() if is_abs else None
+        for a in ordered:
+            root = resolve_local_uri(a.get("uri"))
+            if not root or not root.exists():
+                continue
+            r = root.resolve()
+            if cand is not None:
+                if cand == r:
+                    return {"found": True, "asset_id": a["id"], "kind": a["kind"], "view": view_map[a["kind"]], "rel_path": r.name if r.is_file() else "", "line": line}
+                if r.is_dir() and r in cand.parents and cand.exists():
+                    return {"found": True, "asset_id": a["id"], "kind": a["kind"], "view": view_map[a["kind"]], "rel_path": cand.relative_to(r).as_posix(), "line": line}
+            elif r.is_dir():
+                sub = (r / raw).resolve()
+                if r in sub.parents and sub.is_file():
+                    return {"found": True, "asset_id": a["id"], "kind": a["kind"], "view": view_map[a["kind"]], "rel_path": sub.relative_to(r).as_posix(), "line": line}
+        if cand is not None and cand.exists() and not is_forbidden_mount_path(cand):
+            mount_dir = cand if cand.is_dir() else cand.parent
+            if not is_forbidden_mount_path(mount_dir):
+                kind = "paper" if (cand.suffix.lower() in (".pdf", ".tex") or (mount_dir / "main.tex").exists()) else ("repo" if (mount_dir / ".git").exists() else "dataset")
+                created = db.create_asset(kind, mount_dir.name[:60], uri=f"local://{mount_dir}", project_id=proj_id, tags=["auto-mounted"])
+                rel = "" if cand == mount_dir else cand.relative_to(mount_dir).as_posix()
+                return {"found": True, "auto_mounted": True, "asset_id": created["id"], "kind": kind, "view": view_map[kind], "rel_path": rel, "line": line}
+        return {"found": False}
 
     @app.get("/api/assets/{asset_id}/dir")
     def asset_dir(asset_id: str, rel: str = "") -> dict[str, Any]:

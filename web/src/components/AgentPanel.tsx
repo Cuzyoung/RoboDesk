@@ -1,4 +1,8 @@
 import { useEffect, useMemo, useRef, useState } from "react";
+// @ts-ignore transitive dep from markmap-lib
+import MarkdownIt from "markdown-it";
+// @ts-ignore transitive dep from markmap-lib
+import katex from "katex";
 import { Activity, BookMarked, Bot, Brain, Eye, Send, Settings, Star, Terminal, ThumbsDown, ThumbsUp, X } from "lucide-react";
 import { api } from "../api";
 import type { ChatMessage, CliSlashCmd, MemoryHit, PublicConfig, SkillInfo, UIAction, ViewportContext } from "../types";
@@ -18,6 +22,7 @@ interface Props {
   onNewSession: () => Promise<void>;
   onQuickConfig: (patch: Record<string, any>) => Promise<PublicConfig>;
   onUIAction: (action: UIAction) => void;
+  onOpenFilePath?: (path: string) => void;
   onRefreshAll: () => void;
   onOpenSettings: () => void;
   onOpenMind: () => void;
@@ -75,34 +80,60 @@ const SIDE_PROMPTS: Record<string, string[]> = {
   mind: ["Propose 2 testable hypotheses from this note", "Turn this note into an actionable experiment plan"],
 };
 
-function FormattedText({ text }: { text: string }) {
-  const blocks = text.split(/(```[\s\S]*?```)/g);
+const mdEngine = new MarkdownIt({ html: false, linkify: true, breaks: true });
+const FILE_CODE_RE = /^(?:file:\/\/|\/|~\/|[A-Za-z0-9_.-]+\/)[A-Za-z0-9_./-]+\.[A-Za-z0-9]{1,8}(?::\d+|#L\d+(?:[-–]\d+)?)?$|^[A-Za-z0-9_.-]+\.(?:mp4|mov|webm|pdf|tex|bib|py|ts|tsx|yaml|yml|json|md|png|jpg|jpeg|svg|csv|hdf5|h5|npz|parquet)(?::\d+|#L\d+)?$/;
+const escAttr = (s: string) => s.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
+const defaultLinkOpen = mdEngine.renderer.rules.link_open || ((t: any, i: number, o: any, _e: any, s: any) => s.renderToken(t, i, o));
+mdEngine.renderer.rules.link_open = (tokens: any, idx: number, options: any, env: any, self: any) => {
+  const href = tokens[idx].attrGet("href") || "";
+  if (href.startsWith("file://") || href.startsWith("/") || (!href.startsWith("http") && !href.startsWith("mailto:") && FILE_CODE_RE.test(href))) {
+    tokens[idx].attrSet("href", "#");
+    tokens[idx].attrSet("data-rd-path", href);
+    tokens[idx].attrSet("class", "rd-file-link px-1.5 py-0.5 rounded");
+  } else {
+    tokens[idx].attrSet("target", "_blank");
+    tokens[idx].attrSet("rel", "noreferrer");
+  }
+  return defaultLinkOpen(tokens, idx, options, env, self);
+};
+mdEngine.renderer.rules.code_inline = (tokens: any, idx: number) => {
+  const raw = tokens[idx].content || "";
+  if (FILE_CODE_RE.test(raw)) return `<code class="rd-file-link" data-rd-path="${escAttr(raw)}" title="Open in RoboDesk">${mdEngine.utils.escapeHtml(raw)}</code>`;
+  return `<code>${mdEngine.utils.escapeHtml(raw)}</code>`;
+};
+mdEngine.renderer.rules.table_open = () => '<div class="rd-table-wrap"><table>';
+mdEngine.renderer.rules.table_close = () => "</table></div>";
+
+function renderMarkdownWithMath(text: string): string {
+  const placeholders: string[] = [];
+  const hold = (html: string) => { const k = `RDMATHPLACEHOLDER${placeholders.length}END`; placeholders.push(html); return k; };
+  // Protect fenced & inline code before extracting LaTeX math
+  const protectedSrc = text.replace(/(```[\s\S]*?```|`[^`\n]+`)/g, (m) => hold(m));
+  const withMath = protectedSrc
+    .replace(/\$\$([\s\S]+?)\$\$/g, (_, expr) => hold(katex.renderToString(expr.trim(), { displayMode: true, throwOnError: false })))
+    .replace(/\\\[([\s\S]+?)\\\]/g, (_, expr) => hold(katex.renderToString(expr.trim(), { displayMode: true, throwOnError: false })))
+    .replace(/\\\((.+?)\\\)/g, (_, expr) => hold(katex.renderToString(expr.trim(), { displayMode: false, throwOnError: false })))
+    .replace(/(?<![\\$\w])\$(?!\s)([^$\n]+?)(?<!\s)\$(?!\w)/g, (_, expr) => hold(katex.renderToString(expr.trim(), { displayMode: false, throwOnError: false })));
+  // Restore code spans before mdEngine parses them, keep KaTeX tokens for post-restore
+  const restoredCode = withMath.replace(/RDMATHPLACEHOLDER(\d+)END/g, (full, n) => (placeholders[+n].startsWith("`") ? placeholders[+n] : full));
+  const rendered: string = mdEngine.render(restoredCode);
+  return rendered.replace(/RDMATHPLACEHOLDER(\d+)END/g, (_: string, n: string) => placeholders[+n] || "");
+}
+
+function FormattedText({ text, onOpenFilePath }: { text: string; onOpenFilePath?: (path: string) => void }) {
+  const html = useMemo(() => renderMarkdownWithMath(text), [text]);
   return (
-    <div className="space-y-2.5 text-[15px] leading-7">
-      {blocks.map((blk, i) => {
-        if (blk.startsWith("```") && blk.endsWith("```")) {
-          const inner = blk.slice(3, -3).replace(/^[a-zA-Z0-9_-]*\n/, "");
-          return (
-            <pre key={i} className="mono overflow-x-auto rounded-xl border border-zinc-800 bg-zinc-950 p-3.5 text-xs leading-6 text-zinc-200">
-              {inner}
-            </pre>
-          );
+    <div
+      className="rd-md break-words"
+      onClick={(e) => {
+        const el = (e.target as HTMLElement).closest("[data-rd-path]") as HTMLElement | null;
+        if (el?.dataset.rdPath && onOpenFilePath) {
+          e.preventDefault();
+          onOpenFilePath(el.dataset.rdPath);
         }
-        return (
-          <div key={i} className="whitespace-pre-wrap break-words">
-            {blk.split(/(\*\*[^*]+\*\*|`[^`]+`)/g).map((seg, j) => {
-              if (seg.startsWith("**") && seg.endsWith("**")) {
-                return <strong key={j} className="font-semibold text-white">{seg.slice(2, -2)}</strong>;
-              }
-              if (seg.startsWith("`") && seg.endsWith("`")) {
-                return <code key={j} className="mono rounded bg-zinc-800 px-1.5 py-0.5 text-[13px] text-sky-300">{seg.slice(1, -1)}</code>;
-              }
-              return <span key={j}>{seg}</span>;
-            })}
-          </div>
-        );
-      })}
-    </div>
+      }}
+      dangerouslySetInnerHTML={{ __html: html }}
+    />
   );
 }
 
@@ -219,7 +250,7 @@ function MessageRatingBar({ msg, onRated }: { msg: ChatMessage; onRated: (rating
 
 export function AgentPanel({
   mode, sideWidth = 430, sessionId, sessionTitle, viewport, config, skills, providerLabel, isOfflineMode,
-  externalPrompt, onSessionChange, onNewSession, onQuickConfig, onUIAction, onRefreshAll, onOpenSettings, onOpenMind,
+  externalPrompt, onSessionChange, onNewSession, onQuickConfig, onUIAction, onOpenFilePath, onRefreshAll, onOpenSettings, onOpenMind,
 }: Props) {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [input, setInput] = useState("");
@@ -502,7 +533,7 @@ export function AgentPanel({
                   <div className="whitespace-pre-wrap">{m.content}</div>
                 ) : (
                   <>
-                    <FormattedText text={m.content} />
+                    <FormattedText text={m.content} onOpenFilePath={onOpenFilePath} />
                     <MessageRatingBar msg={m} onRated={(r, n) => setMessages((prev) => prev.map((x) => (x.id === m.id ? { ...x, rating: r, feedback_note: n } : x)))} />
                   </>
                 )}
@@ -525,7 +556,7 @@ export function AgentPanel({
                   </button>
                 </div>
               )}
-              {liveText ? <FormattedText text={liveText} /> : <span className="text-sm text-zinc-400">Codex is thinking and inspecting local context...</span>}
+              {liveText ? <FormattedText text={liveText} onOpenFilePath={onOpenFilePath} /> : <span className="text-sm text-zinc-400">Codex is thinking and inspecting local context...</span>}
             </div>
           )}
           <div ref={endRef} />
