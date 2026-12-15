@@ -246,12 +246,11 @@ export default function App() {
       {/* Global Discoverable Top Workbench Bar */}
       <header className="flex h-12 shrink-0 items-center justify-between border-b border-zinc-800 bg-zinc-950 px-4">
         <div className="flex items-center gap-2.5">
-          <svg viewBox="0 0 112 98" className="h-6 w-7 shrink-0" fill="none" aria-hidden="true">
-            <rect x="14" y="12" width="84" height="64" rx="22" fill="#E5E5EA" />
-            <rect x="24" y="23" width="64" height="40" rx="14" fill="#111113" />
-            <rect x="39" y="34" width="9" height="17" rx="4.5" fill="#2997FF" />
-            <rect x="64" y="34" width="9" height="17" rx="4.5" fill="#2997FF" />
-            <rect x="24" y="86" width="64" height="4" rx="2" fill="#86868B" fillOpacity="0.7" />
+          <svg viewBox="0 0 108 98" className="h-6 w-7 shrink-0" fill="none" aria-hidden="true">
+            <rect x="14" y="14" width="80" height="60" rx="20" stroke="#F5F5F7" strokeWidth="11" />
+            <rect x="39" y="36" width="9" height="16" rx="4.5" fill="#F5F5F7" />
+            <rect x="60" y="36" width="9" height="16" rx="4.5" fill="#F5F5F7" />
+            <rect x="22" y="85" width="64" height="5.5" rx="2.75" fill="#F5F5F7" />
           </svg>
           <span className="text-base font-semibold tracking-tight text-[#F5F5F7]">RoboDesk</span>
           <span className="text-zinc-700">/</span>
