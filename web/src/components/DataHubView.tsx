@@ -1,8 +1,193 @@
-import { useEffect, useState } from "react";
-import { AlertTriangle, Bot, CheckCircle2, FolderOpen, Play, Save, ShieldCheck, XCircle } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { Database, FileCode, FileText, Film, FolderOpen, Image as ImageIcon, MessageSquare, Search } from "lucide-react";
 import { api } from "../api";
-import type { Asset, EpisodeSummary, SignalPayload, ViewportContext } from "../types";
-import { SignalCanvas } from "./SignalCanvas";
+import type { Asset, ViewportContext } from "../types";
+
+export interface AssetFileItem {
+  path: string;
+  ext: string;
+  kind: string;
+  size: number;
+  is_text: boolean;
+}
+
+const fmtBytes = (b: number) => (b < 1024 ? `${b} B` : b < 1048576 ? `${(b / 1024).toFixed(1)} KB` : `${(b / 1048576).toFixed(1)} MB`);
+
+function FileIcon({ kind }: { kind: string }) {
+  if (kind === "video") return <Film className="h-3.5 w-3.5 shrink-0 text-sky-400" />;
+  if (kind === "pdf") return <FileText className="h-3.5 w-3.5 shrink-0 text-rose-400" />;
+  if (kind === "image") return <ImageIcon className="h-3.5 w-3.5 shrink-0 text-emerald-400" />;
+  if (kind === "data") return <Database className="h-3.5 w-3.5 shrink-0 text-amber-400" />;
+  return <FileCode className="h-3.5 w-3.5 shrink-0 text-zinc-400" />;
+}
+
+export function AssetFileExplorer({
+  assetId,
+  assetTitle,
+  files,
+  initialPath,
+  onQuickAsk,
+  onSelectFile,
+}: {
+  assetId: string;
+  assetTitle: string;
+  files: AssetFileItem[];
+  initialPath?: string | null;
+  onQuickAsk?: (prompt: string) => void;
+  onSelectFile?: (rel: string) => void;
+}) {
+  const [filter, setFilter] = useState<string>("all");
+  const [search, setSearch] = useState("");
+  const [selected, setSelected] = useState<string>("");
+  const [textData, setTextData] = useState<string>("");
+  const [loadingText, setLoadingText] = useState(false);
+
+  const counts = useMemo(() => {
+    const c: Record<string, number> = { all: files.length };
+    for (const f of files) c[f.kind] = (c[f.kind] || 0) + 1;
+    return c;
+  }, [files]);
+
+  useEffect(() => {
+    const pick = (initialPath && files.some((f) => f.path === initialPath) ? initialPath : null)
+      || files.find((f) => f.kind === "video")?.path
+      || files.find((f) => f.kind === "pdf")?.path
+      || files[0]?.path || "";
+    setSelected(pick);
+    setFilter("all");
+    setSearch("");
+  }, [assetId, files, initialPath]);
+
+  const activeFile = files.find((f) => f.path === selected) || null;
+
+  useEffect(() => {
+    if (!activeFile) { setTextData(""); return; }
+    onSelectFile?.(activeFile.path);
+    if (activeFile.is_text && activeFile.kind !== "pdf" && activeFile.kind !== "video" && activeFile.kind !== "image") {
+      setLoadingText(true);
+      api.assetText(assetId, activeFile.path).then((r) => setTextData(r.content)).catch(() => setTextData("Unable to read file.")).finally(() => setLoadingText(false));
+    } else setTextData("");
+  }, [assetId, activeFile?.path]);
+
+  const visible = useMemo(() => {
+    const q = search.trim().toLowerCase();
+    return files.filter((f) => (filter === "all" || f.kind === filter) && (!q || f.path.toLowerCase().includes(q)));
+  }, [files, filter, search]);
+
+  const tabs: Array<[string, string]> = [
+    ["all", "All"], ["video", "Movies"], ["pdf", "PDFs"], ["tex", "TeX"], ["image", "Images"], ["data", "Data"], ["code", "Code"],
+  ];
+
+  return (
+    <div className="flex min-h-0 flex-1 overflow-hidden">
+      <div className="flex w-72 shrink-0 flex-col border-r border-zinc-800 bg-zinc-950/80">
+        <div className="space-y-2 border-b border-zinc-800 p-2.5">
+          <div className="relative">
+            <Search className="pointer-events-none absolute left-2.5 top-2 h-3.5 w-3.5 text-zinc-500" />
+            <input
+              value={search}
+              onChange={(e) => setSearch(e.target.value)}
+              placeholder="Filter files..."
+              className="w-full rounded-lg border border-zinc-800 bg-zinc-900 py-1.5 pl-8 pr-2.5 text-xs text-zinc-100 placeholder:text-zinc-500 focus:border-sky-500 focus:outline-none"
+            />
+          </div>
+          <div className="flex flex-wrap gap-1">
+            {tabs.filter(([k]) => k === "all" || (counts[k] || 0) > 0).map(([k, lbl]) => (
+              <button
+                key={k}
+                onClick={() => setFilter(k)}
+                className={`rounded-md px-2 py-0.5 text-[11px] font-medium ${filter === k ? "bg-sky-500/20 text-sky-200" : "bg-zinc-900 text-zinc-400 hover:text-zinc-200"}`}
+              >
+                {lbl} ({counts[k] || 0})
+              </button>
+            ))}
+          </div>
+        </div>
+        <div className="flex-1 space-y-0.5 overflow-y-auto p-1.5">
+          {visible.length === 0 ? (
+            <div className="p-4 text-center text-xs text-zinc-500">No matching files</div>
+          ) : (
+            visible.map((f) => (
+              <button
+                key={f.path}
+                onClick={() => setSelected(f.path)}
+                title={f.path}
+                className={`flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left text-xs transition ${
+                  selected === f.path ? "bg-sky-500/15 text-white ring-1 ring-sky-500/40" : "text-zinc-300 hover:bg-zinc-900"
+                }`}
+              >
+                <span className="flex min-w-0 items-center gap-2">
+                  <FileIcon kind={f.kind} />
+                  <span className="truncate">{f.path}</span>
+                </span>
+                <span className="mono shrink-0 text-[10px] text-zinc-500">{fmtBytes(f.size)}</span>
+              </button>
+            ))
+          )}
+        </div>
+      </div>
+
+      <div className="flex min-w-0 flex-1 flex-col overflow-hidden bg-zinc-950">
+        {!activeFile ? (
+          <div className="flex flex-1 items-center justify-center text-sm text-zinc-500">Select a file on the left to preview.</div>
+        ) : (
+          <>
+            <div className="flex items-center justify-between gap-2 border-b border-zinc-800/80 px-4 py-2 text-xs">
+              <div className="flex min-w-0 items-center gap-2">
+                <FileIcon kind={activeFile.kind} />
+                <span className="mono truncate font-medium text-zinc-200">{activeFile.path}</span>
+                <span className="mono text-zinc-500">({fmtBytes(activeFile.size)})</span>
+              </div>
+              {onQuickAsk && (
+                <button
+                  onClick={() => onQuickAsk(`Inspect and analyze "${activeFile.path}" inside "${assetTitle}".`)}
+                  className="inline-flex shrink-0 items-center gap-1.5 rounded-lg border border-sky-500/40 bg-sky-500/10 px-2.5 py-1 text-xs font-medium text-sky-200 hover:bg-sky-500/20"
+                >
+                  <MessageSquare className="h-3.5 w-3.5" /> Ask Agent
+                </button>
+              )}
+            </div>
+            <div className="flex-1 overflow-auto p-4">
+              {activeFile.kind === "video" && (
+                <div className="flex h-full flex-col items-center justify-center gap-3">
+                  <video key={activeFile.path} src={api.assetRawUrl(assetId, activeFile.path)} controls playsInline className="max-h-[78vh] w-full max-w-4xl rounded-xl border border-zinc-800 bg-black shadow-2xl" />
+                </div>
+              )}
+              {activeFile.kind === "pdf" && (
+                <iframe key={activeFile.path} src={api.assetRawUrl(assetId, activeFile.path)} className="h-full min-h-[75vh] w-full rounded-xl border border-zinc-800 bg-white" title={activeFile.path} />
+              )}
+              {activeFile.kind === "image" && (
+                <div className="flex h-full items-center justify-center">
+                  <img src={api.assetRawUrl(assetId, activeFile.path)} alt={activeFile.path} className="max-h-[78vh] max-w-full rounded-xl border border-zinc-800 bg-zinc-900 object-contain" />
+                </div>
+              )}
+              {activeFile.is_text && !["video", "pdf", "image"].includes(activeFile.kind) && (
+                <pre className="mono whitespace-pre-wrap break-words rounded-xl border border-zinc-800 bg-zinc-900/60 p-4 text-xs leading-6 text-zinc-200">
+                  {loadingText ? "Loading..." : textData}
+                </pre>
+              )}
+              {!activeFile.is_text && !["video", "pdf", "image"].includes(activeFile.kind) && (
+                <div className="mx-auto mt-16 max-w-md rounded-2xl border border-zinc-800 bg-zinc-900/50 p-6 text-center">
+                  <Database className="mx-auto h-8 w-8 text-amber-400" />
+                  <div className="mt-3 text-sm font-semibold text-white">{activeFile.path}</div>
+                  <div className="mt-1 text-xs text-zinc-400">Binary data file ({fmtBytes(activeFile.size)}). Let the Agent write a tailored Python script to inspect keys, shapes, or plots on demand.</div>
+                  {onQuickAsk && (
+                    <button
+                      onClick={() => onQuickAsk(`Write and run a quick Python script to inspect the structure, keys, shapes, and summary stats of "${activeFile.path}" inside "${assetTitle}".`)}
+                      className="mt-4 inline-flex items-center gap-1.5 rounded-lg bg-sky-500 px-3.5 py-2 text-xs font-semibold text-zinc-950 hover:bg-sky-400"
+                    >
+                      <MessageSquare className="h-3.5 w-3.5" /> Inspect / Plot with Agent
+                    </button>
+                  )}
+                </div>
+              )}
+            </div>
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
 
 interface Props {
   datasets: Asset[];
@@ -13,331 +198,48 @@ interface Props {
   onQuickAsk: (prompt: string) => void;
 }
 
-export function DataHubView({
-  datasets,
-  viewport,
-  onUpdateViewport,
-  onRefreshAssets,
-  onOpenCreate,
-  onQuickAsk,
-}: Props) {
-  const activeDsId = viewport.datasetId || datasets[0]?.id;
-  const [episodes, setEpisodes] = useState<EpisodeSummary[]>([]);
-  const [card, setCard] = useState<Record<string, any>>({});
-  const [inspect, setInspect] = useState<any>(null);
-  const [signals, setSignals] = useState<SignalPayload | null>(null);
-  const [selectedChannels, setSelectedChannels] = useState<string[]>([]);
-  const [auditing, setAuditing] = useState(false);
-  const [auditIssues, setAuditIssues] = useState<any[]>([]);
-  const [savingCard, setSavingCard] = useState(false);
+export function DataHubView({ datasets, viewport, onUpdateViewport, onOpenCreate, onQuickAsk }: Props) {
+  const activeId = viewport.datasetId || datasets[0]?.id;
+  const activeDs = datasets.find((d) => d.id === activeId);
+  const [files, setFiles] = useState<AssetFileItem[]>([]);
+  const [rootPath, setRootPath] = useState("");
+  const [err, setErr] = useState("");
 
   useEffect(() => {
-    if (!activeDsId) return;
-    api.datasetEpisodes(activeDsId).then((res) => {
-      setEpisodes(res.episodes);
-      setCard(res.card || {});
-      setInspect(res.inspect);
-      const nextEp =
-        viewport.episodeId && res.episodes.some((e) => e.id === viewport.episodeId)
-          ? viewport.episodeId
-          : res.episodes[0]?.id;
-      onUpdateViewport({ datasetId: activeDsId, episodeId: nextEp });
-    });
-  }, [activeDsId]);
+    if (!activeId) return;
+    setErr("");
+    api.assetFiles(activeId)
+      .then((res) => { setFiles(res.files); setRootPath(res.root); })
+      .catch((e) => { setFiles([]); setErr(e.message || "Failed to load folder"); });
+  }, [activeId]);
 
-  const activeEp = episodes.find((e) => e.id === viewport.episodeId) || episodes[0];
-
-  useEffect(() => {
-    if (!activeDsId || !activeEp) return;
-    api
-      .datasetSignals(activeDsId, activeEp.id, {
-        tStart: viewport.timeRange?.[0],
-        tEnd: viewport.timeRange?.[1],
-        maxPoints: 1200,
-      })
-      .then((res) => {
-        setSignals(res);
-        const avail = Object.keys(res.series);
-        setSelectedChannels((prev) => {
-          const valid = prev.filter((c) => avail.includes(c));
-          return valid.length ? valid : avail.slice(0, 4);
-        });
-      });
-  }, [activeDsId, activeEp?.id, viewport.timeRange?.[0], viewport.timeRange?.[1]]);
-
-  const runAudit = async () => {
-    if (!activeDsId) return;
-    setAuditing(true);
-    try {
-      const run = await api.runWorkflow("dataset_quality_audit", activeDsId);
-      setAuditIssues(run.result?.issues || []);
-      onRefreshAssets();
-    } finally {
-      setAuditing(false);
-    }
-  };
-
-  if (!activeDsId) {
+  if (!activeId || !activeDs) {
     return (
-      <div className="flex h-full flex-col items-center justify-center gap-4 p-8 text-center">
-        <p className="text-base text-zinc-300">No local dataset or trajectory folder mounted yet.</p>
-        <button
-          onClick={onOpenCreate}
-          className="inline-flex items-center gap-2 rounded-xl bg-sky-500 px-5 py-2.5 text-sm font-semibold text-zinc-950 hover:bg-sky-400"
-        >
-          <FolderOpen className="h-4 w-4" /> Mount Dataset Folder
-        </button>
+      <div className="flex h-full flex-col items-center justify-center gap-3 p-8 text-center">
+        <FolderOpen className="h-10 w-10 text-zinc-600" />
+        <div className="text-base font-medium text-zinc-200">No dataset folders mounted yet</div>
+        <p className="max-w-md text-xs text-zinc-400">Mount any local folder to browse videos, images, configs, or binary trajectory files — and let the Agent plot or analyze them on demand.</p>
+        <button onClick={onOpenCreate} className="rounded-lg bg-sky-500 px-4 py-2 text-xs font-semibold text-zinc-950 hover:bg-sky-400">+ Mount Local Folder</button>
       </div>
     );
   }
 
-  const allChannels = Object.keys(signals?.series || {});
-  const cams = activeEp?.camera_meta?.length
-    ? activeEp.camera_meta
-    : (activeEp?.cameras || []).map((name) => ({ name, filename: name, is_video: false }));
-
   return (
     <div className="flex h-full flex-col overflow-hidden">
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-800 px-5 py-3">
-        <div className="flex flex-wrap items-center gap-3">
-          <select
-            value={activeDsId}
-            onChange={(e) =>
-              onUpdateViewport({ datasetId: e.target.value, episodeId: undefined, timeRange: undefined, highlightRange: undefined })
-            }
-            className="rounded-lg border border-zinc-700 bg-zinc-900 px-3 py-1.5 text-sm font-medium text-zinc-100"
-          >
-            {datasets.map((d) => (
-              <option key={d.id} value={d.id}>
-                {d.title}
-              </option>
-            ))}
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-800 px-5 py-3">
+        <div className="flex min-w-0 items-center gap-2.5">
+          <select value={activeId} onChange={(e) => onUpdateViewport({ datasetId: e.target.value })} className="max-w-md rounded-lg border border-zinc-700 bg-zinc-900 px-3 py-1.5 text-sm font-medium text-zinc-100">
+            {datasets.map((d) => <option key={d.id} value={d.id}>{d.title}</option>)}
           </select>
-          <button
-            onClick={onOpenCreate}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-700 bg-zinc-900 px-3 py-1.5 text-sm text-zinc-200 hover:border-sky-500/60"
-          >
-            <FolderOpen className="h-4 w-4 text-sky-400" /> Mount Folder
-          </button>
-          <span className="mono text-xs text-zinc-400">
-            {inspect?.episode_count ?? episodes.length} episodes · {inspect?.estimated_fps ?? 0} Hz
-          </span>
+          {rootPath && <span className="mono hidden truncate text-xs text-zinc-500 xl:inline">{rootPath}</span>}
         </div>
-        <div className="flex items-center gap-2">
-          {viewport.timeRange && (
-            <button
-              onClick={() => onUpdateViewport({ timeRange: undefined })}
-              className="rounded-lg border border-zinc-700 px-3 py-1.5 text-sm text-zinc-200 hover:bg-zinc-800"
-            >
-              Reset Zoom
-            </button>
-          )}
-          <button
-            onClick={() => onQuickAsk("Inspect the directory layout and file schema of the active dataset.")}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-700 bg-zinc-900 px-3 py-1.5 text-sm text-zinc-200 hover:bg-zinc-800"
-          >
-            <Bot className="h-4 w-4 text-sky-400" /> Inspect Schema
-          </button>
-          <button
-            onClick={runAudit}
-            disabled={auditing}
-            className="inline-flex items-center gap-1.5 rounded-lg bg-sky-500/20 px-3.5 py-1.5 text-sm font-medium text-sky-300 hover:bg-sky-500/30 disabled:opacity-50"
-          >
-            <ShieldCheck className="h-4 w-4" />
-            {auditing ? "Auditing..." : "Quality Audit"}
-          </button>
-        </div>
+        <button onClick={onOpenCreate} className="rounded-lg border border-zinc-700 bg-zinc-900 px-3 py-1.5 text-xs text-zinc-200 hover:border-sky-500/50">+ Mount Folder</button>
       </div>
-
-      <div className="flex flex-1 overflow-hidden">
-        <div className="w-64 shrink-0 overflow-y-auto border-r border-zinc-800 p-3">
-          <div className="mb-2 px-1 text-xs font-semibold text-zinc-400">
-            Episodes ({episodes.length})
-          </div>
-          <div className="space-y-1.5">
-            {episodes.map((ep) => {
-              const selected = activeEp?.id === ep.id;
-              return (
-                <button
-                  key={ep.id}
-                  onClick={() =>
-                    onUpdateViewport({ episodeId: ep.id, timeRange: undefined, highlightRange: undefined })
-                  }
-                  className={`w-full rounded-xl border px-3 py-2.5 text-left transition ${
-                    selected
-                      ? "border-sky-500/60 bg-sky-500/15"
-                      : "border-transparent bg-zinc-900/60 hover:border-zinc-800 hover:bg-zinc-900"
-                  }`}
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="mono truncate text-sm font-medium text-zinc-100">{ep.label}</span>
-                    {ep.success === true && <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" />}
-                    {ep.success === false && <XCircle className="h-4 w-4 shrink-0 text-orange-400" />}
-                  </div>
-                  <div className="mt-1 text-xs text-zinc-400">
-                    {ep.num_steps > 0 ? `${ep.duration_sec}s · ${ep.num_steps} steps` : ep.notes || "Media / raw files"}
-                  </div>
-                </button>
-              );
-            })}
-            {episodes.length === 0 && (
-              <div className="rounded-xl border border-zinc-800 bg-zinc-900/60 p-3 text-xs leading-relaxed text-zinc-400">
-                No standard episode format detected yet. Click “Inspect Schema” above to let the agent analyze this folder.
-              </div>
-            )}
-          </div>
-        </div>
-
-        <div className="flex-1 space-y-5 overflow-y-auto p-5">
-          {auditIssues.length > 0 && (
-            <div className="rounded-xl border border-orange-500/40 bg-orange-500/10 p-4">
-              <div className="mb-2.5 flex items-center gap-2 text-sm font-semibold text-orange-300">
-                <AlertTriangle className="h-4 w-4" />
-                {auditIssues.length} anomaly(ies) detected — click to jump to episode & window
-              </div>
-              <div className="flex flex-wrap gap-2">
-                {auditIssues.map((iss, i) => (
-                  <button
-                    key={i}
-                    onClick={() =>
-                      onUpdateViewport({
-                        episodeId: iss.episode_id,
-                        timeRange: undefined,
-                        highlightRange:
-                          iss.time_sec !== undefined
-                            ? [Math.max(0, iss.time_sec - 0.5), iss.time_sec + 0.5]
-                            : undefined,
-                      })
-                    }
-                    className="rounded-lg border border-orange-500/40 bg-zinc-950 px-3 py-1.5 text-left text-xs text-zinc-100 hover:border-orange-400"
-                  >
-                    <span className="mono font-semibold text-orange-300">{iss.episode_id}</span> · {iss.detail}
-                  </button>
-                ))}
-              </div>
-            </div>
-          )}
-
-          {cams.length > 0 && (
-            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
-              {cams.map((cam) => {
-                const src = `/api/datasets/${activeDsId}/episodes/${activeEp.id}/media/${encodeURIComponent(cam.name)}`;
-                return (
-                  <div key={cam.name} className="overflow-hidden rounded-xl border border-zinc-800 bg-zinc-950">
-                    <div className="flex items-center justify-between border-b border-zinc-800 px-3.5 py-2 text-xs text-zinc-300">
-                      <span className="mono font-medium">{cam.filename}</span>
-                      <span className="inline-flex items-center gap-1 text-zinc-400">
-                        <Play className="h-3.5 w-3.5" /> {activeEp.fps ? `${activeEp.fps} Hz` : "Media"}
-                      </span>
-                    </div>
-                    {cam.is_video ? (
-                      <video src={src} controls className="aspect-video w-full bg-black" />
-                    ) : (
-                      <img src={src} alt={cam.name} className="aspect-video w-full bg-zinc-950 object-contain" />
-                    )}
-                  </div>
-                );
-              })}
-            </div>
-          )}
-
-          {allChannels.length > 0 ? (
-            <div className="rounded-xl border border-zinc-800 bg-zinc-900/50 p-4">
-              <div className="mb-3 flex flex-wrap items-center justify-between gap-2">
-                <div className="text-sm font-semibold text-zinc-100">
-                  Telemetry & Actions — <span className="mono text-sky-400">{activeEp?.label}</span>
-                </div>
-                <div className="flex flex-wrap gap-1.5">
-                  {allChannels.map((ch) => {
-                    const on = selectedChannels.includes(ch);
-                    return (
-                      <button
-                        key={ch}
-                        onClick={() => {
-                          const next = on
-                            ? selectedChannels.filter((c) => c !== ch)
-                            : [...selectedChannels, ch];
-                          setSelectedChannels(next);
-                          onUpdateViewport({ selectedSignals: next });
-                        }}
-                        className={`mono rounded-md px-2.5 py-1 text-xs transition ${
-                          on
-                            ? "bg-sky-500/20 text-sky-300 ring-1 ring-sky-500/50"
-                            : "bg-zinc-800 text-zinc-300 hover:text-white"
-                        }`}
-                      >
-                        {ch}
-                      </button>
-                    );
-                  })}
-                </div>
-              </div>
-              <SignalCanvas
-                data={signals}
-                activeChannels={selectedChannels}
-                highlightRange={viewport.highlightRange}
-                onSelectRange={(range) => onUpdateViewport({ timeRange: range })}
-              />
-            </div>
-          ) : (
-            activeEp && (
-              <div className="rounded-xl border border-zinc-800 bg-zinc-900/50 p-4">
-                <div className="text-sm font-semibold text-zinc-100">Files in Episode</div>
-                <div className="mono mt-2 flex flex-wrap gap-2 text-xs text-zinc-300">
-                  {(activeEp.files || []).map((f) => (
-                    <span key={f} className="rounded-md bg-zinc-800 px-2.5 py-1">
-                      {f}
-                    </span>
-                  ))}
-                </div>
-                <button
-                  onClick={() => onQuickAsk(`Inspect the file format and fields in ${activeEp.label}`)}
-                  className="mt-3 rounded-lg bg-sky-500/20 px-3.5 py-2 text-sm font-medium text-sky-300 hover:bg-sky-500/30"
-                >
-                  Parse with Agent in Python
-                </button>
-              </div>
-            )
-          )}
-
-          <div className="rounded-xl border border-zinc-800 bg-zinc-900/50 p-4">
-            <div className="mb-3 flex items-center justify-between">
-              <h3 className="text-sm font-semibold text-zinc-100">Dataset Card (dataset_card.yaml)</h3>
-              <button
-                onClick={async () => {
-                  setSavingCard(true);
-                  await api.saveDatasetCard(activeDsId, card);
-                  onRefreshAssets();
-                  setSavingCard(false);
-                }}
-                disabled={savingCard}
-                className="inline-flex items-center gap-1.5 rounded-lg bg-zinc-800 px-3 py-1.5 text-sm text-zinc-100 hover:bg-zinc-700"
-              >
-                <Save className="h-4 w-4" /> {savingCard ? "Saving..." : "Save Card"}
-              </button>
-            </div>
-            <div className="grid gap-3.5 sm:grid-cols-2">
-              {[
-                ["embodiment", "Robot Embodiment"],
-                ["control_frequency_hz", "Control Frequency (Hz)"],
-                ["action_space", "Action Space (Delta/Abs, EEF/Joint)"],
-                ["coordinate_frame", "Coordinate Frame (Base/Camera/Tool)"],
-                ["gripper_semantics", "Gripper Semantics (Open/Close Range)"],
-                ["notes", "Collection Notes"],
-              ].map(([k, label]) => (
-                <label key={k} className="block space-y-1.5">
-                  <span className="text-xs font-medium text-zinc-300">{label}</span>
-                  <input
-                    value={card[k] ?? ""}
-                    onChange={(e) => setCard({ ...card, [k]: e.target.value })}
-                    className="w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2 text-sm text-zinc-100 focus:border-sky-500 focus:outline-none"
-                  />
-                </label>
-              ))}
-            </div>
-          </div>
-        </div>
-      </div>
+      {err ? (
+        <div className="p-6 text-sm text-rose-300">{err}</div>
+      ) : (
+        <AssetFileExplorer assetId={activeId} assetTitle={activeDs.title} files={files} onQuickAsk={onQuickAsk} />
+      )}
     </div>
   );
 }

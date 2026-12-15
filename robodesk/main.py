@@ -18,7 +18,7 @@ from .agent import RoboticsAgent
 from .config import AppConfig, WorkspacePaths, load_config, public_config_dict, resolve_local_uri, save_config
 from .data_engine import create_default_adapter_registry, load_dataset_card, range_file_response, save_dataset_card
 from .db import Database
-from .doc_code import PAPER_CARD_FIELDS, build_repo_tree, extract_code_outline, extract_pdf_pages, read_repo_file, search_repo
+from .doc_code import PAPER_CARD_FIELDS, build_repo_tree, extract_code_outline, extract_pdf_pages, find_primary_pdf, list_asset_files, read_repo_file, resolve_safe_subfile, search_repo
 from .extensions import LocalSubprocessRunner, SkillRegistry
 from .mcp_server import RoboDeskMCPServer
 from .memory import MemoryService
@@ -224,6 +224,35 @@ def create_app(workspace_root: Path | str | None = None, seed_demo: bool = True,
             raise HTTPException(status_code=404, detail="Asset not found")
         return res
 
+    def _resolve_asset_path(asset_id: str) -> tuple[dict[str, Any], Path]:
+        asset = db.get_asset(asset_id)
+        if not asset: raise HTTPException(status_code=404, detail="Asset not found")
+        p = resolve_local_uri(asset.get("uri"))
+        if not p or not p.exists(): raise HTTPException(status_code=404, detail="Local path missing on disk")
+        return asset, p
+
+    @app.get("/api/assets/{asset_id}/files")
+    def asset_files(asset_id: str) -> dict[str, Any]:
+        asset, p = _resolve_asset_path(asset_id)
+        files = list_asset_files(p, max_files=800)
+        counts: dict[str, int] = {}
+        for f in files: counts[f["kind"]] = counts.get(f["kind"], 0) + 1
+        return {"asset": asset, "root": str(p), "is_dir": p.is_dir(), "files": files, "counts": counts, "primary_pdf": find_primary_pdf(p, files)}
+
+    @app.get("/api/assets/{asset_id}/raw")
+    def asset_raw_file(asset_id: str, request: Request, rel: str = ""):
+        _, p = _resolve_asset_path(asset_id)
+        try: fp = resolve_safe_subfile(p, rel)
+        except (PermissionError, FileNotFoundError) as exc: raise HTTPException(status_code=404, detail=str(exc)) from exc
+        return range_file_response(fp, request)
+
+    @app.get("/api/assets/{asset_id}/text")
+    def asset_text_file(asset_id: str, rel: str = "") -> dict[str, Any]:
+        _, p = _resolve_asset_path(asset_id)
+        try: fp = resolve_safe_subfile(p, rel)
+        except (PermissionError, FileNotFoundError) as exc: raise HTTPException(status_code=404, detail=str(exc)) from exc
+        return {"path": rel or fp.name, "size": fp.stat().st_size, "content": fp.read_text(encoding="utf-8", errors="replace")[:200_000]}
+
     @app.get("/api/links")
     def get_links(asset_id: str | None = None) -> dict[str, Any]:
         return {"items": db.list_links(asset_id)}
@@ -283,18 +312,30 @@ def create_app(workspace_root: Path | str | None = None, seed_demo: bool = True,
         if not paper or paper["kind"] != "paper":
             raise HTTPException(status_code=404, detail="Paper not found")
         p = resolve_local_uri(paper["uri"])
+        files = list_asset_files(p, max_files=600) if p and p.exists() else []
+        primary_pdf = find_primary_pdf(p, files) if p and p.exists() else None
         pages = extract_pdf_pages(p, paths.cache_dir / "papers" / f"{paper_id}.json") if p and p.exists() else [{"page": 1, "text": paper.get("body", "")}]
-        return {"paper": paper, "is_pdf": bool(p and p.exists() and p.suffix.lower() == ".pdf"), "pages": pages, "card_schema": PAPER_CARD_FIELDS}
+        return {
+            "paper": paper, "is_dir": bool(p and p.is_dir()), "is_pdf": bool(primary_pdf),
+            "primary_pdf": primary_pdf, "files": files, "pages": pages, "card_schema": PAPER_CARD_FIELDS,
+        }
 
     @app.get("/api/papers/{paper_id}/pdf")
-    def paper_pdf(paper_id: str):
+    def paper_pdf(paper_id: str, rel: str = ""):
         paper = db.get_asset(paper_id)
         if not paper or paper["kind"] != "paper":
             raise HTTPException(status_code=404, detail="Paper not found")
         p = resolve_local_uri(paper["uri"])
         if not p or not p.exists():
             raise HTTPException(status_code=404, detail="Paper file not found")
-        return FileResponse(p, media_type="application/pdf" if p.suffix.lower() == ".pdf" else "text/plain")
+        if p.is_dir():
+            target_rel = rel or find_primary_pdf(p) or ""
+            if not target_rel:
+                raise HTTPException(status_code=404, detail="No PDF found in paper folder")
+            fp = resolve_safe_subfile(p, target_rel)
+        else:
+            fp = p
+        return FileResponse(fp, media_type="application/pdf" if fp.suffix.lower() == ".pdf" else "text/plain")
 
     @app.put("/api/papers/{paper_id}/card")
     def save_paper_card(paper_id: str, card: dict[str, Any]) -> dict[str, Any]:

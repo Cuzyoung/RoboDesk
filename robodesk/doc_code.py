@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import ast
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -27,9 +28,79 @@ PAPER_CARD_FIELDS = [
     ("limitations", "Known Limitations"),
 ]
 
-SKIP_DIRS = {".git", "node_modules", "__pycache__", ".venv", "venv", "dist", "build", ".mypy_cache", ".pytest_cache", ".robodesk"}
+SKIP_DIRS = {".git", "node_modules", "__pycache__", ".venv", "venv", "dist", ".mypy_cache", ".pytest_cache", ".robodesk", ".trash_robodesk", "site-packages"}
+VIDEO_EXTS = {".mp4", ".mov", ".webm", ".mkv", ".avi", ".m4v"}
+IMAGE_EXTS = {".png", ".jpg", ".jpeg", ".gif", ".svg", ".webp"}
+TEX_EXTS = {".tex", ".bib", ".sty", ".cls"}
+DATA_EXTS = {".hdf5", ".h5", ".npz", ".npy", ".parquet", ".csv", ".mcap", ".bag", ".zarr"}
+TEXT_EXTS = {".py", ".ts", ".tsx", ".js", ".jsx", ".cpp", ".cc", ".c", ".h", ".hpp", ".rs", ".go", ".yaml", ".yml", ".json", ".toml", ".md", ".txt", ".sh", ".urdf", ".xml", ".sdf", ".launch", ".cfg", ".ini", ".cmake", ".tex", ".bib", ".sty", ".cls", ".csv"}
 
-TEXT_EXTS = {".py", ".ts", ".tsx", ".js", ".jsx", ".cpp", ".cc", ".c", ".h", ".hpp", ".rs", ".go", ".yaml", ".yml", ".json", ".toml", ".md", ".txt", ".sh", ".urdf", ".xml", ".sdf", ".launch", ".cfg", ".ini", ".cmake"}
+def classify_file_kind(ext: str) -> str:
+    e = ext.lower()
+    if e in VIDEO_EXTS: return "video"
+    if e == ".pdf": return "pdf"
+    if e in IMAGE_EXTS: return "image"
+    if e in TEX_EXTS: return "tex"
+    if e in DATA_EXTS: return "data"
+    if e in TEXT_EXTS: return "code"
+    return "other"
+
+def resolve_safe_subfile(root: Path, rel_path: str) -> Path:
+    r = root.resolve()
+    if not rel_path and r.is_file():
+        return r
+    target = (r / rel_path).resolve()
+    if target != r and r not in target.parents:
+        raise PermissionError("Path escapes asset root")
+    if not target.exists() or not target.is_file():
+        raise FileNotFoundError(f"File not found: {rel_path}")
+    return target
+
+def list_asset_files(root: Path, max_files: int = 800, max_per_dir: int = 80) -> list[dict[str, Any]]:
+    """Fast breadth-first pruned walk so shallow dirs (movies/, sections/, build/) are never starved by deep outputs."""
+    if not root.exists():
+        return []
+    if root.is_file():
+        ext = root.suffix.lower()
+        return [{"path": root.name, "ext": ext, "kind": classify_file_kind(ext), "size": root.stat().st_size, "is_text": ext in TEXT_EXTS}]
+    entries: list[dict[str, Any]] = []
+    queue: list[Path] = [root]
+    head = 0
+    while head < len(queue) and len(entries) < max_files:
+        cur = queue[head]; head += 1
+        try:
+            kids = sorted(cur.iterdir(), key=lambda p: p.name.lower())
+        except OSError:
+            continue
+        added = 0
+        for p in kids:
+            if p.name.startswith("."):
+                continue
+            if p.is_dir():
+                if p.name not in SKIP_DIRS:
+                    queue.append(p)
+            elif p.is_file() and added < max_per_dir:
+                try: sz = p.stat().st_size
+                except OSError: continue
+                ext = p.suffix.lower()
+                entries.append({"path": p.relative_to(root).as_posix(), "ext": ext, "kind": classify_file_kind(ext), "size": sz, "is_text": ext in TEXT_EXTS})
+                added += 1
+                if len(entries) >= max_files:
+                    break
+    order = {"video": 0, "pdf": 1, "tex": 2, "image": 3, "data": 4, "code": 5, "other": 6}
+    entries.sort(key=lambda x: (order.get(x["kind"], 9), x["path"].count("/"), x["path"].lower()))
+    return entries
+
+def find_primary_pdf(root: Path, files: list[dict[str, Any]] | None = None) -> str | None:
+    if root.is_file():
+        return root.name if root.suffix.lower() == ".pdf" else None
+    items = files if files is not None else list_asset_files(root, max_files=400)
+    pdfs = [f["path"] for f in items if f["kind"] == "pdf"]
+    for pref in ("main.pdf", "build/main.pdf", "paper.pdf", "manuscript.pdf"):
+        if pref in pdfs:
+            return pref
+    top = [p for p in pdfs if "/" not in p]
+    return top[0] if top else (pdfs[0] if pdfs else None)
 
 ROBOTICS_TAGS = {
     "policy": ("policy", "actor", "vla", "diffusion", "action_head", "model"),
@@ -45,19 +116,27 @@ def default_paper_card(template: str = "VLA") -> dict[str, Any]:
 
 
 def extract_pdf_pages(pdf_path: Path, cache_file: Path) -> list[dict[str, Any]]:
-    """Extract per-page text with local JSON cache for instant paper lookup."""
-    if cache_file.exists() and pdf_path.exists():
-        if cache_file.stat().st_mtime >= pdf_path.stat().st_mtime:
-            return json.loads(cache_file.read_text(encoding="utf-8"))
+    """Extract per-page text for single PDFs/Markdown OR LaTeX/Overleaf paper directories."""
+    if not pdf_path.exists():
+        return []
+    target = pdf_path
+    if pdf_path.is_dir():
+        primary = find_primary_pdf(pdf_path)
+        if primary:
+            target = pdf_path / primary
+        else:
+            tex_files = [f["path"] for f in list_asset_files(pdf_path, max_files=200) if f["kind"] == "tex"][:8]
+            return [{"page": i + 1, "text": f"% {rel}\n" + (pdf_path / rel).read_text(encoding="utf-8", errors="replace")[:8000]} for i, rel in enumerate(tex_files)]
+    if cache_file.exists() and target.is_file() and cache_file.stat().st_mtime >= target.stat().st_mtime:
+        return json.loads(cache_file.read_text(encoding="utf-8"))
 
     pages: list[dict[str, Any]] = []
-    if pdf_path.exists() and pdf_path.suffix.lower() == ".pdf":
-        reader = PdfReader(str(pdf_path))
+    if target.is_file() and target.suffix.lower() == ".pdf":
+        reader = PdfReader(str(target))
         for idx, page in enumerate(reader.pages, start=1):
-            text = (page.extract_text() or "").strip()
-            pages.append({"page": idx, "text": text})
-    elif pdf_path.exists():
-        text = pdf_path.read_text(encoding="utf-8", errors="replace")
+            pages.append({"page": idx, "text": (page.extract_text() or "").strip()})
+    elif target.is_file():
+        text = target.read_text(encoding="utf-8", errors="replace")
         chunks = [c.strip() for c in text.split("\n---\n") if c.strip()] or [text]
         pages = [{"page": i + 1, "text": c} for i, c in enumerate(chunks)]
 
@@ -109,21 +188,15 @@ def heuristic_extract_paper_card(pages: list[dict[str, Any]], title: str = "") -
 
 
 def build_repo_tree(repo_path: Path, max_files: int = 800) -> list[dict[str, Any]]:
-    """Return a flat sorted list of relative paths with size and robotics role tags."""
+    """Return a fast pruned sorted list of relative paths with size and robotics role tags."""
     if not repo_path.exists() or not repo_path.is_dir():
         return []
     entries: list[dict[str, Any]] = []
-    for p in sorted(repo_path.rglob("*")):
-        if len(entries) >= max_files:
-            break
-        rel = p.relative_to(repo_path)
-        if any(part in SKIP_DIRS or part.startswith(".") for part in rel.parts):
-            continue
-        if not p.is_file():
-            continue
-        low = rel.as_posix().lower()
+    for item in list_asset_files(repo_path, max_files=max_files):
+        low = item["path"].lower()
         roles = [role for role, terms in ROBOTICS_TAGS.items() if any(t in low for t in terms)]
-        entries.append({"path": rel.as_posix(), "ext": p.suffix.lower(), "size": p.stat().st_size, "roles": roles, "is_text": p.suffix.lower() in TEXT_EXTS or p.stat().st_size < 120_000})
+        entries.append({"path": item["path"], "ext": item["ext"], "size": item["size"], "roles": roles, "is_text": item["is_text"] or item["size"] < 120_000})
+    entries.sort(key=lambda x: x["path"])
     return entries
 
 

@@ -71,11 +71,24 @@ def test_full_workbench_api(tmp_path: Path) -> None:
     assert "signal_spike" in issue_kinds
     assert "timestamp_drop" in issue_kinds
 
-    # 5. Paper & Code services
+    # 5. Paper & Code services (including Overleaf/LaTeX paper folders with supplementary movies)
     paper_id = by_kind["paper"][0]["id"]
     p_res = client.get(f"/api/papers/{paper_id}/content").json()
     assert len(p_res["pages"]) >= 1
     assert len(p_res["card_schema"]) == 12
+
+    ov_dir = tmp_path / "demo_overleaf"
+    (ov_dir / "movies").mkdir(parents=True)
+    (ov_dir / "main.tex").write_text("\\section{Intro}\nHello world", encoding="utf-8")
+    (ov_dir / "movies" / "Movie_S1.mp4").write_bytes(b"FAKE_MP4_DATA")
+    ov_asset = client.post("/api/assets", json={"kind": "paper", "title": "Overleaf Study", "path": str(ov_dir)}).json()
+    ov_content = client.get(f"/api/papers/{ov_asset['id']}/content").json()
+    assert ov_content["is_dir"] is True
+    assert any(f["path"] == "movies/Movie_S1.mp4" and f["kind"] == "video" for f in ov_content["files"])
+    ov_raw = client.get(f"/api/assets/{ov_asset['id']}/raw", params={"rel": "movies/Movie_S1.mp4"})
+    assert ov_raw.status_code == 200 and ov_raw.content == b"FAKE_MP4_DATA"
+    ov_tex = client.get(f"/api/assets/{ov_asset['id']}/text", params={"rel": "main.tex"}).json()
+    assert "Hello world" in ov_tex["content"]
 
     repo_id = by_kind["repo"][0]["id"]
     tree = client.get(f"/api/repos/{repo_id}/tree").json()

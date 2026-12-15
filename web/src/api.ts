@@ -1,14 +1,4 @@
-import type {
-  Asset,
-  AssetLink,
-  ChatMessage,
-  EpisodeSummary,
-  FsBrowseResult,
-  PublicConfig,
-  SignalPayload,
-  SkillInfo,
-  ViewportContext,
-} from "./types";
+import type { Asset, AssetLink, ChatMessage, FsBrowseResult, PublicConfig, SkillInfo, ViewportContext } from "./types";
 
 async function req<T>(url: string, init?: RequestInit): Promise<T> {
   const res = await fetch(url, {
@@ -48,32 +38,14 @@ export const api = {
       body: JSON.stringify({ source_id, target_id, relation }),
     }),
 
-  datasetEpisodes: (datasetId: string) =>
-    req<{ dataset: Asset; inspect: any; card: Record<string, any>; episodes: EpisodeSummary[] }>(
-      `/api/datasets/${datasetId}/episodes`
-    ),
-  datasetSignals: (
-    datasetId: string,
-    episodeId: string,
-    opts?: { keys?: string[]; tStart?: number; tEnd?: number; maxPoints?: number }
-  ) => {
-    const p = new URLSearchParams();
-    if (opts?.keys?.length) p.set("keys", opts.keys.join(","));
-    if (opts?.tStart !== undefined) p.set("t_start", String(opts.tStart));
-    if (opts?.tEnd !== undefined) p.set("t_end", String(opts.tEnd));
-    p.set("max_points", String(opts?.maxPoints ?? 1200));
-    return req<SignalPayload>(`/api/datasets/${datasetId}/episodes/${episodeId}/signals?${p}`);
-  },
-  saveDatasetCard: (datasetId: string, card: Record<string, any>) =>
-    req<{ card: Record<string, any> }>(`/api/datasets/${datasetId}/card`, {
-      method: "PUT",
-      body: JSON.stringify(card),
-    }),
+  assetFiles: (assetId: string) =>
+    req<{ asset: Asset; root: string; is_dir: boolean; files: Array<{ path: string; ext: string; kind: string; size: number; is_text: boolean }>; counts: Record<string, number>; primary_pdf: string | null }>(`/api/assets/${assetId}/files`),
+  assetText: (assetId: string, rel: string) =>
+    req<{ path: string; size: number; content: string }>(`/api/assets/${assetId}/text?rel=${encodeURIComponent(rel)}`),
+  assetRawUrl: (assetId: string, rel: string) => `/api/assets/${assetId}/raw?rel=${encodeURIComponent(rel)}`,
 
   paperContent: (paperId: string) =>
-    req<{ paper: Asset; is_pdf: boolean; pages: Array<{ page: number; text: string }>; card_schema: [string, string][] }>(
-      `/api/papers/${paperId}/content`
-    ),
+    req<{ paper: Asset; is_dir: boolean; is_pdf: boolean; primary_pdf: string | null; files: Array<{ path: string; ext: string; kind: string; size: number; is_text: boolean }>; pages: Array<{ page: number; text: string }>; card_schema: [string, string][] }>(`/api/papers/${paperId}/content`),
   savePaperCard: (paperId: string, card: Record<string, any>) =>
     req<Asset>(`/api/papers/${paperId}/card`, { method: "PUT", body: JSON.stringify(card) }),
 

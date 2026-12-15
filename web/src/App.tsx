@@ -428,6 +428,7 @@ export default function App() {
                   viewport={viewport}
                   onUpdateViewport={updateViewport}
                   onRefreshAssets={() => refreshAll(activeProjectId)}
+                  onQuickAsk={quickAsk}
                 />
               )}
               {viewport.view === "code" && (
