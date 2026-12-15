@@ -1,16 +1,15 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 490 106" width="490" height="106" fill="none">
-  <!-- Pure flat monochrome Apple-style robot mark (zero gradients, true negative space) -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 460 96" width="460" height="96" fill="none">
+  <!-- Pure flat monochrome Apple-style robot mark (optically centered at y=48) -->
   <g>
-    <rect x="19.5" y="21.5" width="69" height="49" rx="15" stroke="#F5F5F7" stroke-width="11"/>
-    <rect x="39" y="38" width="9" height="16" rx="4.5" fill="#F5F5F7"/>
-    <rect x="60" y="38" width="9" height="16" rx="4.5" fill="#F5F5F7"/>
-    <rect x="22" y="84" width="64" height="5" rx="2.5" fill="#F5F5F7"/>
+    <rect x="17" y="21" width="66" height="54" rx="17" stroke="#F5F5F7" stroke-width="10"/>
+    <rect x="36.5" y="40" width="8.5" height="16" rx="4.25" fill="#F5F5F7"/>
+    <rect x="55" y="40" width="8.5" height="16" rx="4.25" fill="#F5F5F7"/>
   </g>
 
   <!-- Unified flat SF Pro Semibold wordmark -->
   <text
-    x="114"
-    y="72"
+    x="108"
+    y="69"
     fill="#F5F5F7"
     font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Inter', 'Helvetica Neue', 'Segoe UI', sans-serif"
     font-size="60"

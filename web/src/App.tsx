@@ -246,11 +246,10 @@ export default function App() {
       {/* Global Discoverable Top Workbench Bar */}
       <header className="flex h-12 shrink-0 items-center justify-between border-b border-zinc-800 bg-zinc-950 px-4">
         <div className="flex items-center gap-2.5">
-          <svg viewBox="0 0 108 98" className="h-6 w-7 shrink-0" fill="none" aria-hidden="true">
-            <rect x="14" y="14" width="80" height="60" rx="20" stroke="#F5F5F7" strokeWidth="11" />
-            <rect x="39" y="36" width="9" height="16" rx="4.5" fill="#F5F5F7" />
-            <rect x="60" y="36" width="9" height="16" rx="4.5" fill="#F5F5F7" />
-            <rect x="22" y="85" width="64" height="5.5" rx="2.75" fill="#F5F5F7" />
+          <svg viewBox="0 0 96 80" className="h-5 w-6 shrink-0" fill="none" aria-hidden="true">
+            <rect x="13" y="13" width="70" height="54" rx="17" stroke="#F5F5F7" strokeWidth="10" />
+            <rect x="34" y="32" width="9" height="16" rx="4.5" fill="#F5F5F7" />
+            <rect x="53" y="32" width="9" height="16" rx="4.5" fill="#F5F5F7" />
           </svg>
           <span className="text-base font-semibold tracking-tight text-[#F5F5F7]">RoboDesk</span>
           <span className="text-zinc-700">/</span>
