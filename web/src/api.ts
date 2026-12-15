@@ -38,6 +38,8 @@ export const api = {
       body: JSON.stringify({ source_id, target_id, relation }),
     }),
 
+  assetDir: (assetId: string, rel = "") =>
+    req<{ path: string; dirs: Array<{ name: string; path: string }>; files: Array<{ name: string; path: string; ext: string; kind: string; size: number; is_text: boolean }> }>(`/api/assets/${assetId}/dir?rel=${encodeURIComponent(rel)}`),
   assetFiles: (assetId: string) =>
     req<{ asset: Asset; root: string; is_dir: boolean; files: Array<{ path: string; ext: string; kind: string; size: number; is_text: boolean }>; counts: Record<string, number>; primary_pdf: string | null }>(`/api/assets/${assetId}/files`),
   assetText: (assetId: string, rel: string) =>

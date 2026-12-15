@@ -85,6 +85,11 @@ def test_full_workbench_api(tmp_path: Path) -> None:
     ov_content = client.get(f"/api/papers/{ov_asset['id']}/content").json()
     assert ov_content["is_dir"] is True
     assert any(f["path"] == "movies/Movie_S1.mp4" and f["kind"] == "video" for f in ov_content["files"])
+    ov_dir_root = client.get(f"/api/assets/{ov_asset['id']}/dir").json()
+    assert any(d["path"] == "movies" for d in ov_dir_root["dirs"])
+    assert any(f["path"] == "main.tex" for f in ov_dir_root["files"])
+    ov_dir_movies = client.get(f"/api/assets/{ov_asset['id']}/dir", params={"rel": "movies"}).json()
+    assert any(f["name"] == "Movie_S1.mp4" and f["kind"] == "video" for f in ov_dir_movies["files"])
     ov_raw = client.get(f"/api/assets/{ov_asset['id']}/raw", params={"rel": "movies/Movie_S1.mp4"})
     assert ov_raw.status_code == 200 and ov_raw.content == b"FAKE_MP4_DATA"
     ov_tex = client.get(f"/api/assets/{ov_asset['id']}/text", params={"rel": "main.tex"}).json()

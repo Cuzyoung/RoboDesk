@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { ExternalLink, Map, Search } from "lucide-react";
 import { api } from "../api";
 import type { Asset, ViewportContext } from "../types";
+import { DirectoryTree } from "./DataHubView";
 
 interface Props {
   repos: Asset[];
@@ -150,21 +151,27 @@ export function CodeView({ repos, viewport, onUpdateViewport, onRefreshAssets }:
                 ))}
               </div>
             )}
-            <div className="space-y-1">
-              {visibleFiles.map((f) => (
-                <button
-                  key={f.path}
-                  onClick={() => onUpdateViewport({ filePath: f.path, line: undefined })}
-                  className={`block w-full truncate rounded-lg px-2.5 py-1.5 text-left text-sm ${
-                    viewport.filePath === f.path
-                      ? "bg-zinc-800 font-medium text-white"
-                      : "text-zinc-300 hover:bg-zinc-900 hover:text-white"
-                  }`}
-                >
-                  <span className="mono">{f.path}</span>
-                </button>
-              ))}
-            </div>
+            {roleFilter === "all" ? (
+              <DirectoryTree
+                assetId={activeRepoId}
+                selectedPath={viewport.filePath}
+                onSelectFile={(f) => onUpdateViewport({ filePath: f.path, line: undefined })}
+              />
+            ) : (
+              <div className="space-y-1">
+                {visibleFiles.map((f) => (
+                  <button
+                    key={f.path}
+                    onClick={() => onUpdateViewport({ filePath: f.path, line: undefined })}
+                    className={`block w-full truncate rounded-lg px-2.5 py-1.5 text-left text-xs ${
+                      viewport.filePath === f.path ? "bg-zinc-800 font-medium text-white" : "text-zinc-300 hover:bg-zinc-900 hover:text-white"
+                    }`}
+                  >
+                    <span className="mono">{f.path}</span>
+                  </button>
+                ))}
+              </div>
+            )}
           </div>
         </div>
 

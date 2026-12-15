@@ -18,7 +18,7 @@ from .agent import RoboticsAgent
 from .config import AppConfig, WorkspacePaths, load_config, public_config_dict, resolve_local_uri, save_config
 from .data_engine import create_default_adapter_registry, load_dataset_card, range_file_response, save_dataset_card
 from .db import Database
-from .doc_code import PAPER_CARD_FIELDS, build_repo_tree, extract_code_outline, extract_pdf_pages, find_primary_pdf, list_asset_files, read_repo_file, resolve_safe_subfile, search_repo
+from .doc_code import PAPER_CARD_FIELDS, build_repo_tree, extract_code_outline, extract_pdf_pages, find_primary_pdf, list_asset_files, list_dir_children, read_repo_file, resolve_safe_subfile, search_repo
 from .extensions import LocalSubprocessRunner, SkillRegistry
 from .mcp_server import RoboDeskMCPServer
 from .memory import MemoryService
@@ -230,6 +230,12 @@ def create_app(workspace_root: Path | str | None = None, seed_demo: bool = True,
         p = resolve_local_uri(asset.get("uri"))
         if not p or not p.exists(): raise HTTPException(status_code=404, detail="Local path missing on disk")
         return asset, p
+
+    @app.get("/api/assets/{asset_id}/dir")
+    def asset_dir(asset_id: str, rel: str = "") -> dict[str, Any]:
+        _, p = _resolve_asset_path(asset_id)
+        try: return list_dir_children(p, rel)
+        except (PermissionError, FileNotFoundError) as exc: raise HTTPException(status_code=404, detail=str(exc)) from exc
 
     @app.get("/api/assets/{asset_id}/files")
     def asset_files(asset_id: str) -> dict[str, Any]:

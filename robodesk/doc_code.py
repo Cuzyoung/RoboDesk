@@ -56,6 +56,32 @@ def resolve_safe_subfile(root: Path, rel_path: str) -> Path:
         raise FileNotFoundError(f"File not found: {rel_path}")
     return target
 
+def list_dir_children(root: Path, rel_path: str = "") -> dict[str, Any]:
+    """Return immediate subdirectories and files for a single folder (real lazy hierarchy)."""
+    r = root.resolve()
+    target = (r / rel_path).resolve() if rel_path else r
+    if target != r and r not in target.parents:
+        raise PermissionError("Path escapes asset root")
+    if not target.exists():
+        raise FileNotFoundError(f"Path not found: {rel_path}")
+    if target.is_file():
+        ext = target.suffix.lower()
+        return {"path": "", "dirs": [], "files": [{"name": target.name, "path": target.name, "ext": ext, "kind": classify_file_kind(ext), "size": target.stat().st_size, "is_text": ext in TEXT_EXTS}]}
+    dirs, files = [], []
+    for p in sorted(target.iterdir(), key=lambda x: x.name.lower()):
+        if p.name.startswith("."):
+            continue
+        rel = p.relative_to(r).as_posix()
+        if p.is_dir():
+            if p.name not in SKIP_DIRS:
+                dirs.append({"name": p.name, "path": rel})
+        elif p.is_file():
+            try: sz = p.stat().st_size
+            except OSError: continue
+            ext = p.suffix.lower()
+            files.append({"name": p.name, "path": rel, "ext": ext, "kind": classify_file_kind(ext), "size": sz, "is_text": ext in TEXT_EXTS})
+    return {"path": target.relative_to(r).as_posix() if target != r else "", "dirs": dirs, "files": files}
+
 def list_asset_files(root: Path, max_files: int = 800, max_per_dir: int = 80) -> list[dict[str, Any]]:
     """Fast breadth-first pruned walk so shallow dirs (movies/, sections/, build/) are never starved by deep outputs."""
     if not root.exists():
