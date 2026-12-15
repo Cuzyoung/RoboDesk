@@ -3,9 +3,9 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import MarkdownIt from "markdown-it";
 // @ts-ignore transitive dep from markmap-lib
 import katex from "katex";
-import { Activity, BookMarked, Bot, Brain, Eye, ImagePlus, Moon, Send, Settings, Square, Star, Terminal, ThumbsDown, ThumbsUp, X } from "lucide-react";
+import { Activity, BookMarked, Bot, Brain, ChevronDown, ChevronRight, Code2, Eye, FileEdit, ImagePlus, Moon, Search, Send, Settings, Sparkles, Square, Star, Terminal, ThumbsDown, ThumbsUp, Wrench, X } from "lucide-react";
 import { api } from "../api";
-import type { ChatMessage, CliSlashCmd, MemoryHit, PublicConfig, SkillInfo, UIAction, ViewportContext } from "../types";
+import type { ChatMessage, CliSlashCmd, MemoryHit, PublicConfig, SkillInfo, TraceStep, UIAction, ViewportContext } from "../types";
 
 interface Props {
   mode: "full" | "side";
@@ -140,15 +140,41 @@ function FormattedText({ text, onOpenFilePath }: { text: string; onOpenFilePath?
 
 type RoutedSkill = { name: string; reason: string };
 
-function ActivityRail({ tools, hits, skills, running, onOpenFilePath, onClose }: { tools: string[]; hits: MemoryHit[]; skills: RoutedSkill[]; running: boolean; onOpenFilePath?: (path: string) => void; onClose: () => void }) {
+function normalizeStep(raw: TraceStep | string, idx = 0): TraceStep {
+  if (typeof raw === "string") {
+    const kind = raw.startsWith("thought:") ? "thought" : raw.startsWith("edit:") ? "edit" : raw.startsWith("mcp:") ? "mcp" : "shell";
+    const path = raw.startsWith("edit: ") ? raw.slice(6).replace(/\s*\([^)]+\)\s*$/, "").trim() : "";
+    return { id: `legacy_${idx}`, kind, summary: raw.replace(/^(?:thought|shell|mcp|edit):\s*/, ""), code: kind === "shell" ? raw : "", path, status: "ok" };
+  }
+  const summary = raw.summary || raw.name || raw.tool || "Step";
+  const kind = raw.kind || (summary.startsWith("thought:") ? "thought" : summary.startsWith("edit:") ? "edit" : summary.startsWith("mcp:") ? "mcp" : "tool");
+  const code = raw.code || (raw.args && Object.keys(raw.args).length ? JSON.stringify(raw.args, null, 2) : "");
+  const output = raw.output || (raw.result && typeof raw.result === "object" && Object.keys(raw.result).length > 1 ? JSON.stringify(raw.result, null, 2).slice(0, 2000) : "");
+  return { ...raw, id: raw.id || `st_${idx}`, kind, summary, code, output };
+}
+
+const STEP_META: Record<string, { label: string; cls: string; Icon: any }> = {
+  thought: { label: "Thought", cls: "bg-violet-500/15 text-violet-300 border-violet-500/30", Icon: Sparkles },
+  code: { label: "Code", cls: "bg-sky-500/15 text-sky-300 border-sky-500/30", Icon: Code2 },
+  search: { label: "Search", cls: "bg-cyan-500/15 text-cyan-300 border-cyan-500/30", Icon: Search },
+  mcp: { label: "MCP", cls: "bg-amber-500/15 text-amber-300 border-amber-500/30", Icon: Wrench },
+  edit: { label: "Edit", cls: "bg-emerald-500/15 text-emerald-300 border-emerald-500/30", Icon: FileEdit },
+  shell: { label: "Shell", cls: "bg-zinc-800 text-zinc-300 border-zinc-700", Icon: Terminal },
+  tool: { label: "Tool", cls: "bg-zinc-800 text-zinc-300 border-zinc-700", Icon: Wrench },
+};
+
+function ActivityRail({ tools, hits, skills, running, onOpenFilePath, onClose }: { tools: TraceStep[]; hits: MemoryHit[]; skills: RoutedSkill[]; running: boolean; onOpenFilePath?: (path: string) => void; onClose: () => void }) {
   const [expanded, setExpanded] = useState<string | null>(null);
+  const [openSteps, setOpenSteps] = useState<Record<string, boolean>>({});
+  const [expandAll, setExpandAll] = useState(false);
   const [voted, setVoted] = useState<Record<string, number>>({});
   const traceEndRef = useRef<HTMLDivElement | null>(null);
   useEffect(() => { traceEndRef.current?.scrollIntoView({ behavior: "smooth" }); }, [tools.length]);
   const vote = async (id: string, delta: number) => { await api.feedbackMemoryEntry(id, delta); setVoted((v) => ({ ...v, [id]: delta })); };
+  const toggleStep = (k: string) => setOpenSteps((prev) => ({ ...prev, [k]: !(prev[k] ?? expandAll) }));
 
   return (
-    <aside className="flex w-72 shrink-0 flex-col border-l border-zinc-800/80 bg-zinc-950/90 xl:w-80">
+    <aside className="flex w-80 shrink-0 flex-col border-l border-zinc-800/80 bg-zinc-950/90 xl:w-96">
       <div className="flex items-center justify-between border-b border-zinc-800/80 px-3.5 py-2.5">
         <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-zinc-200">
           <Activity className={`h-3.5 w-3.5 ${running ? "animate-pulse text-sky-400" : "text-zinc-400"}`} />
@@ -196,18 +222,53 @@ function ActivityRail({ tools, hits, skills, running, onOpenFilePath, onClose }:
           </div>
         )}
         <div>
-          <div className="mb-1.5 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-zinc-400"><Terminal className="h-3.5 w-3.5 text-sky-400" /> Execution Trace ({tools.length})</div>
+          <div className="mb-1.5 flex items-center justify-between">
+            <span className="inline-flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-zinc-400"><Terminal className="h-3.5 w-3.5 text-sky-400" /> Execution Trace ({tools.length})</span>
+            {tools.length > 0 && <button onClick={() => { setExpandAll((v) => !v); setOpenSteps({}); }} className="text-[10px] text-zinc-400 hover:text-sky-300">{expandAll ? "Collapse all" : "Expand all"}</button>}
+          </div>
           {tools.length === 0 ? (
-            <div className="rounded-lg border border-dashed border-zinc-800 px-3 py-4 text-center text-[11px] text-zinc-500">Tool calls and matched priors for the active turn appear here, keeping the chat clean.</div>
+            <div className="rounded-lg border border-dashed border-zinc-800 px-3 py-4 text-center text-[11px] text-zinc-500">Step summaries, commands, code, and outputs for the active turn appear here.</div>
           ) : (
             <ol className="space-y-1.5">
-              {tools.map((t, i) => {
-                const isLast = running && i === tools.length - 1;
-                const editPath = t.startsWith("edit: ") ? t.slice(6).replace(/\s*\([^)]+\)\s*$/, "").trim() : "";
+              {tools.map((raw, i) => {
+                const st = normalizeStep(raw, i);
+                const k = `${st.id}_${i}`;
+                const meta = STEP_META[st.kind || "tool"] || STEP_META.tool;
+                const Icon = meta.Icon;
+                const isRunning = st.status === "running" || (running && i === tools.length - 1 && !st.output && st.kind !== "thought");
+                const hasDetails = Boolean(st.code || st.output || st.path);
+                const isOpen = openSteps[k] ?? expandAll;
                 return (
-                  <li key={i} title={t} onClick={() => editPath && onOpenFilePath?.(editPath)} className={`flex items-start gap-2 rounded-lg border px-2.5 py-1.5 ${editPath ? "cursor-pointer border-emerald-500/35 bg-emerald-500/10 text-emerald-200 hover:border-emerald-400" : isLast ? "border-sky-500/40 bg-sky-500/10 text-sky-200" : "border-zinc-800/80 bg-zinc-900/60 text-zinc-300"}`}>
-                    <span className={`mt-1 h-1.5 w-1.5 shrink-0 rounded-full ${editPath ? "bg-emerald-400" : isLast ? "animate-pulse bg-sky-400" : "bg-zinc-500"}`} />
-                    <span className="mono break-all text-[11px] leading-snug line-clamp-2">{t}</span>
+                  <li key={k} className={`rounded-lg border ${st.status === "error" ? "border-rose-500/40 bg-rose-500/5" : isRunning ? "border-sky-500/40 bg-sky-500/10" : "border-zinc-800/90 bg-zinc-900/60"}`}>
+                    <button type="button" onClick={() => hasDetails && toggleStep(k)} className="flex w-full items-start gap-2 px-2.5 py-2 text-left">
+                      <span className={`mt-0.5 inline-flex shrink-0 items-center gap-1 rounded border px-1.5 py-0.5 text-[10px] font-medium ${meta.cls}`}>
+                        <Icon className="h-2.5 w-2.5" /> {meta.label}
+                      </span>
+                      <span className="min-w-0 flex-1 text-[11px] font-medium leading-snug text-zinc-200">{st.summary}</span>
+                      <span className="mt-1 flex shrink-0 items-center gap-1">
+                        {isRunning && <span className="h-1.5 w-1.5 animate-pulse rounded-full bg-sky-400" />}
+                        {hasDetails && (isOpen ? <ChevronDown className="h-3 w-3 text-zinc-500" /> : <ChevronRight className="h-3 w-3 text-zinc-500" />)}
+                      </span>
+                    </button>
+                    {isOpen && hasDetails && (
+                      <div className="space-y-2 border-t border-zinc-800/80 px-2.5 py-2 text-[11px]">
+                        {st.path && onOpenFilePath && (
+                          <button type="button" onClick={() => onOpenFilePath(st.path!)} className="mono inline-flex items-center gap-1 rounded bg-emerald-500/15 px-2 py-0.5 text-[10px] text-emerald-300 hover:bg-emerald-500/25">Open {st.path.split("/").pop()}</button>
+                        )}
+                        {st.code && (
+                          <div>
+                            <div className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-zinc-500">{st.kind === "code" ? "Code / Script" : st.kind === "mcp" ? "Tool Arguments" : st.kind === "edit" ? "Diff" : "Command"}</div>
+                            <pre className="mono max-h-48 overflow-auto whitespace-pre-wrap break-words rounded-md border border-zinc-800 bg-zinc-950 p-2 text-[10px] leading-relaxed text-sky-200">{st.code}</pre>
+                          </div>
+                        )}
+                        {st.output && (
+                          <div>
+                            <div className="mb-1 text-[10px] font-semibold uppercase tracking-wider text-zinc-500">{st.kind === "thought" ? "Reasoning" : "Output"}</div>
+                            <pre className={`max-h-48 overflow-auto whitespace-pre-wrap break-words rounded-md border border-zinc-800 bg-zinc-950 p-2 text-[10px] leading-relaxed ${st.kind === "thought" ? "font-sans text-zinc-300" : "mono text-zinc-300"}`}>{st.output}</pre>
+                          </div>
+                        )}
+                      </div>
+                    )}
                   </li>
                 );
               })}
@@ -260,10 +321,11 @@ export function AgentPanel({
   const [slashNotice, setSlashNotice] = useState("");
   const [streaming, setStreaming] = useState(false);
   const [liveText, setLiveText] = useState("");
-  const [liveTools, setLiveTools] = useState<string[]>([]);
+  const [liveTools, setLiveTools] = useState<TraceStep[]>([]);
   const [liveHits, setLiveHits] = useState<MemoryHit[]>([]);
   const [liveSkills, setLiveSkills] = useState<RoutedSkill[]>([]);
   const [turnSkills, setTurnSkills] = useState<Record<string, RoutedSkill[]>>({});
+  const [openTraceMsg, setOpenTraceMsg] = useState<Record<string, boolean>>({});
   const [railOpen, setRailOpen] = useState(false);
   const [railDismissed, setRailDismissed] = useState(false);
   const [inspectedId, setInspectedId] = useState<string | null>(null);
@@ -396,7 +458,13 @@ export function AgentPanel({
         else if (ev.type === "routed_skills" && ev.skills) setLiveSkills(ev.skills);
         else if (ev.type === "memory_hits" && ev.hits) setLiveHits(ev.hits);
         else if (ev.type === "delta") setLiveText((t) => t + ev.text);
-        else if (ev.type === "tool_start") setLiveTools((ts) => [...ts, ev.name]);
+        else if (ev.type === "tool_start" || ev.type === "tool_result") {
+          const st = normalizeStep(ev.step || { name: ev.name, args: ev.args, result: ev.result, status: ev.type === "tool_start" ? "running" : "ok" });
+          setLiveTools((ts) => {
+            const idx = st.id ? ts.findIndex((x) => x.id === st.id) : -1;
+            return idx >= 0 ? ts.map((x, j) => (j === idx ? { ...x, ...st } : x)) : [...ts, st];
+          });
+        }
         else if (ev.type === "ui_action" && ev.ui_action) onUIAction(ev.ui_action);
         else if (ev.type === "done" && ev.message) {
           setMessages((prev) => [...prev, ev.message]);
@@ -437,7 +505,7 @@ export function AgentPanel({
 
   const inspectedMsg = inspectedId ? messages.find((m) => m.id === inspectedId) : null;
   const fallbackMsg = [...messages].reverse().find((m) => m.role === "assistant" && ((m.tool_calls?.length || 0) > 0 || (m.memory_hits?.length || 0) > 0 || (turnSkills[m.id]?.length || 0) > 0));
-  const railTools = inspectedMsg ? (inspectedMsg.tool_calls || []).map((t) => t.name) : streaming ? liveTools : (fallbackMsg?.tool_calls || []).map((t) => t.name);
+  const railTools: TraceStep[] = inspectedMsg ? (inspectedMsg.tool_calls || []) : streaming ? liveTools : (fallbackMsg?.tool_calls || []);
   const railHits = inspectedMsg ? (inspectedMsg.memory_hits || []) : streaming ? liveHits : (fallbackMsg?.memory_hits || []);
   const railSkills = inspectedMsg ? (turnSkills[inspectedMsg.id] || []) : streaming ? liveSkills : (fallbackMsg ? turnSkills[fallbackMsg.id] || [] : []);
   const railCount = railTools.length + railHits.length + railSkills.length;
@@ -537,20 +605,44 @@ export function AgentPanel({
                     : "rounded-2xl border border-zinc-800/90 bg-zinc-900/60 px-5 py-4 text-zinc-100"
                 }
               >
-                {m.role === "assistant" && ((m.tool_calls?.length || 0) > 0 || (m.memory_hits?.length || 0) > 0) && (
-                  <div className="mb-2.5 flex flex-wrap items-center gap-1.5">
-                    {(m.tool_calls?.length || 0) > 0 && (
-                      <button onClick={() => inspectTurn(m.id)} className="inline-flex items-center gap-1 rounded-full border border-zinc-800 bg-zinc-950/70 px-2.5 py-0.5 text-[11px] text-zinc-400 hover:border-sky-500/40 hover:text-sky-200">
-                        <Terminal className="h-3 w-3 text-emerald-400" /> {m.tool_calls!.length} step{m.tool_calls!.length > 1 ? "s" : ""}
-                      </button>
-                    )}
-                    {(m.memory_hits?.length || 0) > 0 && (
-                      <button onClick={() => inspectTurn(m.id)} className="inline-flex items-center gap-1 rounded-full border border-amber-500/30 bg-amber-500/10 px-2.5 py-0.5 text-[11px] text-amber-200 hover:border-amber-400">
-                        <Brain className="h-3 w-3" /> {m.memory_hits!.length} prior{m.memory_hits!.length > 1 ? "s" : ""}
-                      </button>
-                    )}
-                  </div>
-                )}
+                {m.role === "assistant" && ((m.tool_calls?.length || 0) > 0 || (m.memory_hits?.length || 0) > 0) && (() => {
+                  const steps = (m.tool_calls || []).map((t, idx) => normalizeStep(t, idx));
+                  const isOpen = !!openTraceMsg[m.id];
+                  return (
+                    <div className="mb-3 space-y-1.5">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        {steps.length > 0 && (
+                          <button onClick={() => setOpenTraceMsg((o) => ({ ...o, [m.id]: !o[m.id] }))} className="inline-flex items-center gap-1 rounded-full border border-zinc-800 bg-zinc-950/70 px-2.5 py-0.5 text-[11px] text-zinc-300 hover:border-sky-500/40 hover:text-sky-200">
+                            {isOpen ? <ChevronDown className="h-3 w-3 text-sky-400" /> : <ChevronRight className="h-3 w-3 text-emerald-400" />}
+                            {steps.length} step{steps.length > 1 ? "s" : ""} · {steps[steps.length - 1]?.summary?.slice(0, 42)}
+                          </button>
+                        )}
+                        {steps.length > 0 && (
+                          <button onClick={() => inspectTurn(m.id)} className="rounded-full border border-zinc-800/80 px-2 py-0.5 text-[10px] text-zinc-400 hover:border-sky-500/40 hover:text-sky-300">Code & Output →</button>
+                        )}
+                        {(m.memory_hits?.length || 0) > 0 && (
+                          <button onClick={() => inspectTurn(m.id)} className="inline-flex items-center gap-1 rounded-full border border-amber-500/30 bg-amber-500/10 px-2.5 py-0.5 text-[11px] text-amber-200 hover:border-amber-400">
+                            <Brain className="h-3 w-3" /> {m.memory_hits!.length} prior{m.memory_hits!.length > 1 ? "s" : ""}
+                          </button>
+                        )}
+                      </div>
+                      {isOpen && (
+                        <ol className="space-y-1 rounded-xl border border-zinc-800/80 bg-zinc-950/70 p-2.5 text-[11px]">
+                          {steps.map((st, idx) => {
+                            const meta = STEP_META[st.kind || "tool"] || STEP_META.tool;
+                            return (
+                              <li key={`${st.id}_${idx}`} onClick={() => inspectTurn(m.id)} className="flex cursor-pointer items-start gap-2 rounded-md px-1.5 py-1 hover:bg-zinc-900">
+                                <span className={`shrink-0 rounded border px-1.5 py-0.5 text-[10px] ${meta.cls}`}>{meta.label}</span>
+                                <span className="min-w-0 flex-1 text-zinc-300">{st.summary}</span>
+                                {(st.code || st.output) && <span className="shrink-0 text-[10px] text-zinc-500">inspect</span>}
+                              </li>
+                            );
+                          })}
+                        </ol>
+                      )}
+                    </div>
+                  );
+                })()}
                 {m.role === "user" ? (
                   <div className="whitespace-pre-wrap">{m.content}</div>
                 ) : (
@@ -565,20 +657,31 @@ export function AgentPanel({
 
           {streaming && (
             <div className="rounded-2xl border border-sky-500/40 bg-zinc-900/80 px-5 py-4 text-zinc-100">
-              {(liveTools.length > 0 || liveHits.length > 0) && (
-                <div className="mb-2.5 flex items-center justify-between gap-2 rounded-lg border border-zinc-800/80 bg-zinc-950/70 px-3 py-1.5 text-xs">
-                  <span className="flex min-w-0 items-center gap-2 text-sky-300">
-                    <span className="h-1.5 w-1.5 shrink-0 animate-pulse rounded-full bg-sky-400" />
-                    <span className="mono truncate">
-                      {liveTools.length > 0 ? `Step ${liveTools.length} · ${liveTools[liveTools.length - 1]}` : `${liveHits.length} prior${liveHits.length > 1 ? "s" : ""} matched`}
-                    </span>
-                  </span>
-                  <button onClick={() => inspectTurn(null)} className="shrink-0 text-[11px] font-medium text-zinc-400 hover:text-sky-300">
-                    {railOpen ? "Viewing" : "Inspect"}
-                  </button>
-                </div>
-              )}
-              {liveText ? <FormattedText text={liveText} onOpenFilePath={onOpenFilePath} /> : <span className="text-sm text-zinc-400">Codex is thinking and inspecting local context...</span>}
+              {(liveTools.length > 0 || liveHits.length > 0) && (() => {
+                const last = liveTools[liveTools.length - 1];
+                const lastThought = [...liveTools].reverse().find((x) => x.kind === "thought");
+                const meta = last ? (STEP_META[last.kind || "tool"] || STEP_META.tool) : null;
+                return (
+                  <div className="mb-3 space-y-1.5 rounded-xl border border-zinc-800/90 bg-zinc-950/80 px-3 py-2 text-xs">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="flex min-w-0 items-center gap-2 text-sky-200">
+                        <span className="h-1.5 w-1.5 shrink-0 animate-pulse rounded-full bg-sky-400" />
+                        {meta && <span className={`shrink-0 rounded border px-1.5 py-0.5 text-[10px] ${meta.cls}`}>{meta.label}</span>}
+                        <span className="truncate font-medium">
+                          {last ? `Step ${liveTools.length} · ${last.summary}` : `${liveHits.length} prior${liveHits.length > 1 ? "s" : ""} matched`}
+                        </span>
+                      </span>
+                      <button onClick={() => inspectTurn(null)} className="shrink-0 text-[11px] font-medium text-zinc-400 hover:text-sky-300">
+                        {railOpen ? "Viewing Trace" : "Inspect Code →"}
+                      </button>
+                    </div>
+                    {lastThought && lastThought.id !== last?.id && (
+                      <div className="truncate pl-3.5 text-[11px] text-zinc-400">Thought: {lastThought.summary}</div>
+                    )}
+                  </div>
+                );
+              })()}
+              {liveText ? <FormattedText text={liveText} onOpenFilePath={onOpenFilePath} /> : <span className="text-sm text-zinc-400">Codex is working — step summaries & code appear live above and in Activity...</span>}
             </div>
           )}
           <div ref={endRef} />

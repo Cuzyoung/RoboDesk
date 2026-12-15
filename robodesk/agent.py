@@ -24,6 +24,51 @@ def _tool(name: str, desc: str, props: dict[str, Any], required: list[str]) -> d
     return {"type": "function", "function": {"name": name, "description": desc, "parameters": {"type": "object", "properties": props, "required": required}}}
 
 
+def _unwrap_shell(cmd: str) -> str:
+    s = (cmd or "").strip()
+    m = re.match(r"^(?:/bin/)?(?:ba|z)?sh\s+-\w*c\s+(['\"])([\s\S]*)\1$", s)
+    return m.group(2).strip() if m else s
+
+
+def _summarize_shell(raw_cmd: str) -> tuple[str, str, str, str]:
+    """Return (kind, human_summary, clean_code, clickable_path) for any shell/python command."""
+    code = _unwrap_shell(raw_cmd)
+    first = (code.splitlines()[0] if code else "").strip()
+    path_m = re.search(r"((?:/|~/)[^\s'\"`|;><]+?\.[A-Za-z0-9]{1,8}|[A-Za-z0-9_.-]+/[A-Za-z0-9_./-]+?\.[A-Za-z0-9]{1,8})", code)
+    fpath = path_m.group(1) if path_m else ""
+    if re.search(r"\b(?:python3?|uv\s+run\s+.*python)\b", first):
+        py_m = re.search(r"([^\s'\"]+\.py)\b", first)
+        return "code", (f"Running {Path(py_m.group(1)).name}" if py_m else "Running Python script"), code[:4000], (py_m.group(1) if py_m else fpath)
+    if re.match(r"^(?:rg|grep|ag|find)\b", first):
+        q_m = re.search(r"['\"]([^'\"]{2,48})['\"]", first)
+        return "search", (f"Searching for '{q_m.group(1)}'" if q_m else f"Searching files ({first.split()[0]})"), code[:4000], ""
+    if re.match(r"^(?:cat|sed|nl|head|tail|less)\b", first):
+        return "shell", (f"Reading {Path(fpath).name}" if fpath else f"Reading file ({first[:48]})"), code[:4000], fpath
+    if re.match(r"^(?:ls|tree|pwd|stat|du)\b", first):
+        return "shell", f"Inspecting directory ({first[:52]})", code[:4000], ""
+    if re.match(r"^(?:git|pytest|npm|uv|pip|make|docker)\b", first):
+        return "shell", f"Running {' '.join(first.split()[:3])[:56]}", code[:4000], ""
+    return "shell", (first[:72] or "Running command"), code[:4000], fpath
+
+
+def _clean_thought(text: str) -> tuple[str, str]:
+    body = (text or "").strip()
+    lines = [re.sub(r"^\*+|\*+$|^#+\s*", "", ln).strip() for ln in body.splitlines() if ln.strip()]
+    head = (lines[0] if lines else "Thinking")[:96]
+    return head, body[:2000]
+
+
+def _fmt_blob(val: Any, limit: int = 3000) -> str:
+    if val is None or val == "" or val == {}:
+        return ""
+    if isinstance(val, str):
+        return val.strip()[:limit]
+    try:
+        return json.dumps(val, ensure_ascii=False, indent=2)[:limit]
+    except Exception:
+        return str(val)[:limit]
+
+
 TOOL_SCHEMAS = [
     _tool("search_workspace", "Search papers, datasets, repos, notes, and artifacts in RoboDesk.",
           {"query": {"type": "string"}, "kind": {"type": "string", "enum": ["project", "dataset", "paper", "repo", "note", "artifact"]}}, ["query"]),
@@ -237,24 +282,48 @@ class RoboticsAgent:
                 if etype == "thread.started" and ev.get("thread_id"):
                     self.db.set_session_thread(session_id, f"codex:{ev['thread_id']}", title=(user_message.strip().splitlines()[0][:40] if not thread_id else None))
                 elif etype == "item.started":
-                    item = ev.get("item") or {}; itype = item.get("type", "")
+                    item = ev.get("item") or {}; itype = item.get("type", ""); sid = str(item.get("id") or new_id("st"))
                     if itype == "command_execution":
-                        yield {"type": "tool_start", "name": f"shell: {str(item.get('command') or '')[:64]}", "args": {}}
+                        kind, summ, code, fpath = _summarize_shell(str(item.get("command") or ""))
+                        step = {"id": sid, "kind": kind, "tool": "python" if kind == "code" else "shell", "summary": summ, "code": code, "path": fpath, "status": "running"}
+                        yield {"type": "tool_start", "name": summ, "step": step, "args": {}}
                     elif itype == "mcp_tool_call":
-                        yield {"type": "tool_start", "name": f"mcp: {item.get('tool') or item.get('name') or 'robodesk'}", "args": {}}
+                        tname = str(item.get("tool") or item.get("name") or "robodesk")
+                        summ = f"MCP · {tname.replace('robodesk_', '')}"
+                        step = {"id": sid, "kind": "mcp", "tool": f"mcp:{tname}", "summary": summ, "code": _fmt_blob(item.get("arguments")), "status": "running"}
+                        yield {"type": "tool_start", "name": summ, "step": step, "args": {}}
+                    elif itype == "web_search":
+                        q = str(item.get("query") or "").strip()
+                        step = {"id": sid, "kind": "search", "tool": "web_search", "summary": f"Web search: {q[:64]}" if q else "Web search", "code": q, "status": "running"}
+                        yield {"type": "tool_start", "name": step["summary"], "step": step, "args": {}}
                 elif etype == "item.completed":
-                    item = ev.get("item") or {}; itype = item.get("type", "")
-                    if itype in ("command_execution", "mcp_tool_call"):
-                        label = f"shell: {str(item.get('command') or '')[:64]}" if itype == "command_execution" else f"mcp: {item.get('tool') or item.get('name') or 'robodesk'}"
-                        tool_calls_log.append({"name": label, "result": {"ok": item.get("exit_code", 0) == 0}})
-                        yield {"type": "tool_result", "name": label, "result": {}}
+                    item = ev.get("item") or {}; itype = item.get("type", ""); sid = str(item.get("id") or new_id("st"))
+                    if itype == "command_execution":
+                        kind, summ, code, fpath = _summarize_shell(str(item.get("command") or ""))
+                        ok = item.get("exit_code", 0) == 0
+                        out = _fmt_blob(item.get("aggregated_output") or item.get("output") or "")
+                        step = {"id": sid, "kind": kind, "tool": "python" if kind == "code" else "shell", "summary": summ, "code": code, "output": out, "path": fpath, "status": "ok" if ok else "error"}
+                        tool_calls_log.append({"name": summ, **step})
+                        yield {"type": "tool_result", "name": summ, "step": step, "result": {}}
+                    elif itype == "mcp_tool_call":
+                        tname = str(item.get("tool") or item.get("name") or "robodesk")
+                        summ = f"MCP · {tname.replace('robodesk_', '')}"
+                        err = item.get("error")
+                        step = {"id": sid, "kind": "mcp", "tool": f"mcp:{tname}", "summary": summ, "code": _fmt_blob(item.get("arguments")), "output": _fmt_blob(err or item.get("result")), "status": "error" if err else "ok"}
+                        tool_calls_log.append({"name": summ, **step})
+                        yield {"type": "tool_result", "name": summ, "step": step, "result": {}}
                     elif itype == "file_change":
-                        for ch in (item.get("changes") or [])[:8]:
-                            lbl = f"edit: {ch.get('path') or ''} ({ch.get('kind') or 'update'})"
-                            tool_calls_log.append({"name": lbl, "result": {"ok": True}})
-                            yield {"type": "tool_start", "name": lbl, "args": {}}
+                        for idx, ch in enumerate((item.get("changes") or [])[:8]):
+                            p = str(ch.get("path") or ""); k = str(ch.get("kind") or "update")
+                            summ = f"Edited {Path(p).name or p} ({k})"
+                            step = {"id": f"{sid}_{idx}", "kind": "edit", "tool": "edit", "summary": summ, "path": p, "code": _fmt_blob(ch.get("diff") or ch.get("patch") or ""), "status": "ok"}
+                            tool_calls_log.append({"name": summ, **step})
+                            yield {"type": "tool_result", "name": summ, "step": step, "result": {}}
                     elif itype == "reasoning" and item.get("text"):
-                        yield {"type": "tool_start", "name": f"thought: {str(item['text']).strip().splitlines()[0][:80]}", "args": {}}
+                        head, body = _clean_thought(str(item["text"]))
+                        step = {"id": sid, "kind": "thought", "tool": "reasoning", "summary": head, "output": body, "status": "ok"}
+                        tool_calls_log.append({"name": head, **step})
+                        yield {"type": "tool_result", "name": head, "step": step, "result": {}}
                     elif itype == "agent_message":
                         raw_text = str(item.get("text") or "").strip()
                         got_reply = True
@@ -320,16 +389,42 @@ class RoboticsAgent:
                     self.db.set_session_thread(session_id, f"claude:{claude_sid}", title=user_message.strip().splitlines()[0][:40])
                 if ev.get("type") == "assistant":
                     for blk in ((ev.get("message") or {}).get("content") or []):
-                        if blk.get("type") == "tool_use":
-                            tname = str(blk.get("name") or "tool")
-                            tool_calls_log.append({"name": f"claude:{tname}", "result": {}})
-                            yield {"type": "tool_start", "name": f"claude:{tname}", "args": {}}
-                        elif blk.get("type") == "text" and blk.get("text"):
+                        btype = blk.get("type")
+                        if btype == "thinking" and blk.get("thinking"):
+                            head, body = _clean_thought(str(blk["thinking"]))
+                            step = {"id": new_id("st"), "kind": "thought", "tool": "thinking", "summary": head, "output": body, "status": "ok"}
+                            tool_calls_log.append({"name": head, **step})
+                            yield {"type": "tool_result", "name": head, "step": step, "result": {}}
+                        elif btype == "tool_use":
+                            tname = str(blk.get("name") or "tool"); inp = blk.get("input") or {}; sid = str(blk.get("id") or new_id("st"))
+                            if tname == "Bash" and inp.get("command"):
+                                kind, summ, code, fpath = _summarize_shell(str(inp["command"]))
+                            elif tname in ("Edit", "Write", "MultiEdit"):
+                                fpath = str(inp.get("file_path") or ""); kind, summ, code = "edit", f"Edited {Path(fpath).name or fpath}", _fmt_blob(inp)
+                            elif tname == "Read":
+                                fpath = str(inp.get("file_path") or ""); kind, summ, code = "shell", f"Reading {Path(fpath).name or fpath}", _fmt_blob(inp)
+                            elif tname in ("Grep", "Glob"):
+                                fpath, kind, summ, code = "", "search", f"Searching: {str(inp.get('pattern') or '')[:48]}", _fmt_blob(inp)
+                            else:
+                                fpath, kind, summ, code = "", ("mcp" if "mcp" in tname else "tool"), f"{tname.replace('mcp__robodesk__', 'MCP · ')}", _fmt_blob(inp)
+                            step = {"id": sid, "kind": kind, "tool": tname, "summary": summ, "code": code, "path": fpath, "status": "running"}
+                            tool_calls_log.append({"name": summ, **step})
+                            yield {"type": "tool_start", "name": summ, "step": step, "args": {}}
+                        elif btype == "text" and blk.get("text"):
                             got_reply = True
                             txt = str(blk["text"])
                             for i in range(0, len(txt), 40): yield {"type": "delta", "text": txt[i : i + 40]}
                     if self.mcp_server:
                         for act in self.mcp_server.drain_ui_actions(): ui_actions.append(act); yield {"type": "ui_action", "ui_action": act}
+                elif ev.get("type") == "user":
+                    for blk in ((ev.get("message") or {}).get("content") or []):
+                        if blk.get("type") == "tool_result":
+                            tid = str(blk.get("tool_use_id") or "")
+                            out = _fmt_blob(blk.get("content"))
+                            match = next((x for x in reversed(tool_calls_log) if x.get("id") == tid), None)
+                            if match:
+                                match["output"], match["status"] = out, ("error" if blk.get("is_error") else "ok")
+                                yield {"type": "tool_result", "name": match["summary"], "step": match, "result": {}}
                 elif ev.get("type") == "result" and ev.get("result") and not got_reply:
                     got_reply = True; yield {"type": "delta", "text": str(ev["result"])}
         finally:
@@ -401,7 +496,8 @@ class RoboticsAgent:
         proj_id = sess_info.get("project_id") or viewport.get("projectId")
         observed: list[str] = []
         for tc in tool_calls_log:
-            for m in re.findall(r"(?:/[A-Za-z0-9._-]+){2,}", str(tc.get("name") or "")):
+            blob = f"{tc.get('path') or ''} {tc.get('name') or ''} {tc.get('code') or ''}"
+            for m in re.findall(r"(?:/[A-Za-z0-9._-]+){2,}", blob):
                 p = Path(m)
                 if p.exists() and not is_forbidden_mount_path(p):
                     rp = str(p.resolve())
@@ -477,10 +573,17 @@ class RoboticsAgent:
                             targs = json.loads(fn.get("arguments") or "{}")
                         except json.JSONDecodeError:
                             targs = {}
-                        yield {"type": "tool_start", "name": tname, "args": targs}
+                        sid = new_id("st")
+                        kind = "code" if tname == "run_python_analysis" else ("search" if "search" in tname else "tool")
+                        summ = (f"Python · {targs.get('title') or 'Analysis'}" if tname == "run_python_analysis" else f"Tool · {tname}")
+                        code_txt = str(targs.get("code") or "") if tname == "run_python_analysis" else _fmt_blob(targs)
+                        step = {"id": sid, "kind": kind, "tool": tname, "summary": summ, "code": code_txt[:4000], "status": "running"}
+                        yield {"type": "tool_start", "name": summ, "step": step, "args": targs}
                         result = self.execute_tool(tname, targs, ui_actions)
-                        tool_calls_log.append({"name": tname, "args": targs, "result": result})
-                        yield {"type": "tool_result", "name": tname, "result": result}
+                        out_txt = f"{result.get('stdout') or ''}\n{result.get('stderr') or ''}".strip()[:3000] if tname == "run_python_analysis" else _fmt_blob(result)
+                        step_done = {**step, "output": out_txt, "status": ("error" if result.get("error") or result.get("ok") is False else "ok")}
+                        tool_calls_log.append({"name": summ, "args": targs, "result": result, **step_done})
+                        yield {"type": "tool_result", "name": summ, "step": step_done, "result": result}
                         if ui_actions:
                             yield {"type": "ui_action", "ui_action": ui_actions[-1]}
                         messages.append({"role": "tool", "tool_call_id": tc.get("id", new_id("tc")), "content": json.dumps(result, ensure_ascii=False)[:8000]})

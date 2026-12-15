@@ -107,13 +107,27 @@ export interface MemoryEntry {
   last_hit_at?: string;
 }
 
+export interface TraceStep {
+  id?: string;
+  kind?: "thought" | "shell" | "code" | "mcp" | "edit" | "search" | "tool";
+  tool?: string;
+  summary?: string;
+  name?: string;
+  code?: string;
+  output?: string;
+  path?: string;
+  status?: "running" | "ok" | "error";
+  args?: any;
+  result?: any;
+}
+
 export interface ChatMessage {
   id: string;
   session_id: string;
   role: "user" | "assistant";
   content: string;
   viewport?: ViewportContext;
-  tool_calls?: Array<{ name: string; args?: any; result?: any }>;
+  tool_calls?: TraceStep[];
   ui_actions?: UIAction[];
   memory_hits?: MemoryHit[];
   rating?: number;
