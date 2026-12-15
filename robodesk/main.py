@@ -238,9 +238,9 @@ def create_app(workspace_root: Path | str | None = None, seed_demo: bool = True,
         except (PermissionError, FileNotFoundError) as exc: raise HTTPException(status_code=404, detail=str(exc)) from exc
 
     @app.get("/api/assets/{asset_id}/files")
-    def asset_files(asset_id: str) -> dict[str, Any]:
+    def asset_files(asset_id: str, kind: str = "", q: str = "") -> dict[str, Any]:
         asset, p = _resolve_asset_path(asset_id)
-        files = list_asset_files(p, max_files=800)
+        files = list_asset_files(p, max_files=600, kind=kind, query=q)
         counts: dict[str, int] = {}
         for f in files: counts[f["kind"]] = counts.get(f["kind"], 0) + 1
         return {"asset": asset, "root": str(p), "is_dir": p.is_dir(), "files": files, "counts": counts, "primary_pdf": find_primary_pdf(p, files)}
@@ -563,10 +563,10 @@ def cli() -> None:
     parser.add_argument("--host", default="127.0.0.1")
     parser.add_argument("--port", type=int, default=8420)
     parser.add_argument("--workspace", default=None, help="Path to RoboDesk workspace directory")
-    parser.add_argument("--no-demo", action="store_true", help="Disable initial demo workspace seeding")
+    parser.add_argument("--demo", action="store_true", help="Seed a sample robotics demo project on first launch")
     args = parser.parse_args()
     os.environ.setdefault("ROBODOSK_MCP_URL", f"http://{args.host}:{args.port}/mcp")
-    app = create_app(workspace_root=args.workspace, seed_demo=not args.no_demo)
+    app = create_app(workspace_root=args.workspace, seed_demo=args.demo)
     uvicorn.run(app, host=args.host, port=args.port)
 
 

@@ -177,10 +177,21 @@ export function AssetFileExplorer({
     } else setTextData("");
   }, [assetId, activeFile?.path]);
 
+  const [remoteFiltered, setRemoteFiltered] = useState<AssetFileItem[] | null>(null);
+  useEffect(() => {
+    const q = search.trim();
+    if (filter === "tree" && !q) { setRemoteFiltered(null); return; }
+    const tid = setTimeout(() => {
+      api.assetFiles(assetId, { kind: filter === "tree" ? "" : filter, q }).then((r) => setRemoteFiltered(r.files)).catch(() => setRemoteFiltered(null));
+    }, 160);
+    return () => clearTimeout(tid);
+  }, [assetId, filter, search]);
+
   const filtered = useMemo(() => {
+    if (remoteFiltered !== null) return remoteFiltered;
     const q = search.trim().toLowerCase();
     return files.filter((f) => (filter === "tree" || f.kind === filter) && (!q || f.path.toLowerCase().includes(q)));
-  }, [files, filter, search]);
+  }, [files, filter, search, remoteFiltered]);
 
   const sameKindList = useMemo(() => (activeFile && ["video", "image"].includes(activeFile.kind) ? files.filter((f) => f.kind === activeFile.kind) : []), [files, activeFile?.kind]);
   const mediaIdx = activeFile ? sameKindList.findIndex((f) => f.path === activeFile.path) : -1;

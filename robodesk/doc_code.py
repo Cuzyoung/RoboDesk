@@ -82,17 +82,23 @@ def list_dir_children(root: Path, rel_path: str = "") -> dict[str, Any]:
             files.append({"name": p.name, "path": rel, "ext": ext, "kind": classify_file_kind(ext), "size": sz, "is_text": ext in TEXT_EXTS})
     return {"path": target.relative_to(r).as_posix() if target != r else "", "dirs": dirs, "files": files}
 
-def list_asset_files(root: Path, max_files: int = 800, max_per_dir: int = 80) -> list[dict[str, Any]]:
-    """Fast breadth-first pruned walk so shallow dirs (movies/, sections/, build/) are never starved by deep outputs."""
+def list_asset_files(root: Path, max_files: int = 800, max_per_dir: int = 80, kind: str = "", query: str = "") -> list[dict[str, Any]]:
+    """Fast breadth-first pruned walk; supports on-demand kind/query filtering without starving large dirs."""
     if not root.exists():
         return []
+    q_low = query.strip().lower()
     if root.is_file():
         ext = root.suffix.lower()
-        return [{"path": root.name, "ext": ext, "kind": classify_file_kind(ext), "size": root.stat().st_size, "is_text": ext in TEXT_EXTS}]
+        k = classify_file_kind(ext)
+        if (kind and k != kind) or (q_low and q_low not in root.name.lower()):
+            return []
+        return [{"path": root.name, "ext": ext, "kind": k, "size": root.stat().st_size, "is_text": ext in TEXT_EXTS}]
+    filtering = bool(kind or q_low)
+    cap_per_dir = 500 if filtering else max_per_dir
     entries: list[dict[str, Any]] = []
     queue: list[Path] = [root]
     head = 0
-    while head < len(queue) and len(entries) < max_files:
+    while head < len(queue) and len(entries) < max_files and head < 2500:
         cur = queue[head]; head += 1
         try:
             kids = sorted(cur.iterdir(), key=lambda p: p.name.lower())
@@ -105,11 +111,15 @@ def list_asset_files(root: Path, max_files: int = 800, max_per_dir: int = 80) ->
             if p.is_dir():
                 if p.name not in SKIP_DIRS:
                     queue.append(p)
-            elif p.is_file() and added < max_per_dir:
+            elif p.is_file() and added < cap_per_dir:
+                ext = p.suffix.lower()
+                k = classify_file_kind(ext)
+                rel = p.relative_to(root).as_posix()
+                if (kind and k != kind) or (q_low and q_low not in rel.lower()):
+                    continue
                 try: sz = p.stat().st_size
                 except OSError: continue
-                ext = p.suffix.lower()
-                entries.append({"path": p.relative_to(root).as_posix(), "ext": ext, "kind": classify_file_kind(ext), "size": sz, "is_text": ext in TEXT_EXTS})
+                entries.append({"path": rel, "ext": ext, "kind": k, "size": sz, "is_text": ext in TEXT_EXTS})
                 added += 1
                 if len(entries) >= max_files:
                     break
@@ -137,7 +147,7 @@ ROBOTICS_TAGS = {
 }
 
 
-def default_paper_card(template: str = "VLA") -> dict[str, Any]:
+def default_paper_card(template: str = "Paper") -> dict[str, Any]:
     return {"template": template, "authors": "", "venue_year": "", "arxiv_id": "", "fields": {k: "" for k, _ in PAPER_CARD_FIELDS}}
 
 
@@ -227,15 +237,19 @@ def build_repo_tree(repo_path: Path, max_files: int = 800) -> list[dict[str, Any
 
 
 def read_repo_file(repo_path: Path, rel_path: str, start_line: int = 1, end_line: int | None = None) -> dict[str, Any]:
-    target, root = (repo_path / rel_path).resolve(), repo_path.resolve()
-    if root not in target.parents and target != root:
-        raise PermissionError("Path escapes repository root")
-    if not target.exists() or not target.is_file():
-        raise FileNotFoundError(f"File not found: {rel_path}")
+    target = resolve_safe_subfile(repo_path, rel_path)
+    sz, ext = target.stat().st_size, target.suffix.lower()
+    kind = classify_file_kind(ext)
+    is_bin = kind in ("video", "pdf", "image") or (kind == "data" and ext != ".csv") or sz > 2_000_000
+    if not is_bin:
+        with target.open("rb") as fh:
+            is_bin = b"\x00" in fh.read(4096)
+    if is_bin:
+        return {"path": rel_path, "is_binary": True, "kind": kind, "size": sz, "total_lines": 0, "start_line": 1, "end_line": 0, "language": "binary", "content": ""}
     lines = target.read_text(encoding="utf-8", errors="replace").splitlines()
     total, s = len(lines), max(1, start_line)
     e = min(total, end_line or min(total, s + 499))
-    return {"path": rel_path, "total_lines": total, "start_line": s, "end_line": e, "language": target.suffix.lstrip(".") or "text", "content": "\n".join(lines[s - 1 : e])}
+    return {"path": rel_path, "is_binary": False, "kind": kind, "size": sz, "total_lines": total, "start_line": s, "end_line": e, "language": ext.lstrip(".") or "text", "content": "\n".join(lines[s - 1 : e])}
 
 
 def search_repo(repo_path: Path, query: str, limit: int = 60) -> list[dict[str, Any]]:
@@ -244,12 +258,13 @@ def search_repo(repo_path: Path, query: str, limit: int = 60) -> list[dict[str, 
         return []
     rg = shutil.which("rg")
     if rg:
-        proc = subprocess.run([rg, "-n", "-i", "--max-count", "5", "--no-heading", q, str(repo_path)], capture_output=True, text=True, timeout=8)
+        globs = [g for d in (".venv", "venv", "node_modules", "__pycache__", ".git", ".robodesk") for g in ("--glob", f"!{d}/**", "--glob", f"!**/{d}/**")]
+        proc = subprocess.run([rg, "-n", "-i", "--max-count", "5", "--no-heading", *globs, q, "."], cwd=str(repo_path), capture_output=True, text=True, timeout=8)
         results: list[dict[str, Any]] = []
         for line in proc.stdout.splitlines()[:limit]:
             parts = line.split(":", 2)
             if len(parts) == 3:
-                rel = Path(parts[0]).resolve().relative_to(repo_path.resolve()).as_posix()
+                rel = parts[0].removeprefix("./")
                 results.append({"path": rel, "line": int(parts[1]), "text": parts[2].strip()[:220]})
         return results
 

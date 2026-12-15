@@ -82,6 +82,9 @@ def use_proxy_for_url(url: str) -> bool:
     return not any(host == d or host.endswith(f".{d}") for d in DIRECT_NO_PROXY_DOMAINS)
 
 
+FORBIDDEN_PATH_PARTS = {".venv", "venv", "node_modules", "__pycache__", ".git", ".robodesk", ".codex", ".claude", ".gemini", ".cache", ".config", ".local", ".ssh", "site-packages"}
+FORBIDDEN_SYSTEM_PREFIXES = (Path("/etc"), Path("/usr"), Path("/proc"), Path("/sys"), Path("/dev"))
+
 def is_within_framework(path: Path | str | None) -> bool:
     """Code-enforced guard: returns True if path points to or inside RoboDesk source code."""
     if not path:
@@ -91,6 +94,24 @@ def is_within_framework(path: Path | str | None) -> bool:
         return resolved == FRAMEWORK_ROOT or FRAMEWORK_ROOT in resolved.parents
     except OSError:
         return False
+
+def is_forbidden_mount_path(path: Path | str | None) -> bool:
+    """Code-enforced mount guardrail blocking RoboDesk core, $HOME, /, /tmp, system dirs, and hidden tool caches."""
+    if not path:
+        return True
+    try:
+        r = Path(path).expanduser().resolve()
+    except OSError:
+        return True
+    if is_within_framework(r):
+        return True
+    if r in {Path("/"), Path.home().resolve(), Path("/tmp").resolve(), Path("/var").resolve()}:
+        return True
+    if any(r == sp or sp in r.parents for sp in FORBIDDEN_SYSTEM_PREFIXES):
+        return True
+    if any(part in FORBIDDEN_PATH_PARTS for part in r.parts):
+        return True
+    return False
 
 
 def load_prompt(name: str, default: str = "") -> str:

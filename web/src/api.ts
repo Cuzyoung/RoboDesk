@@ -40,8 +40,13 @@ export const api = {
 
   assetDir: (assetId: string, rel = "") =>
     req<{ path: string; dirs: Array<{ name: string; path: string }>; files: Array<{ name: string; path: string; ext: string; kind: string; size: number; is_text: boolean }> }>(`/api/assets/${assetId}/dir?rel=${encodeURIComponent(rel)}`),
-  assetFiles: (assetId: string) =>
-    req<{ asset: Asset; root: string; is_dir: boolean; files: Array<{ path: string; ext: string; kind: string; size: number; is_text: boolean }>; counts: Record<string, number>; primary_pdf: string | null }>(`/api/assets/${assetId}/files`),
+  assetFiles: (assetId: string, opts?: { kind?: string; q?: string }) => {
+    const p = new URLSearchParams();
+    if (opts?.kind) p.set("kind", opts.kind);
+    if (opts?.q) p.set("q", opts.q);
+    const qs = p.toString();
+    return req<{ asset: Asset; root: string; is_dir: boolean; files: Array<{ path: string; ext: string; kind: string; size: number; is_text: boolean }>; counts: Record<string, number>; primary_pdf: string | null }>(`/api/assets/${assetId}/files${qs ? `?${qs}` : ""}`);
+  },
   assetText: (assetId: string, rel: string) =>
     req<{ path: string; size: number; content: string }>(`/api/assets/${assetId}/text?rel=${encodeURIComponent(rel)}`),
   assetRawUrl: (assetId: string, rel: string) => `/api/assets/${assetId}/raw?rel=${encodeURIComponent(rel)}`,

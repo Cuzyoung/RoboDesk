@@ -6,7 +6,7 @@ import json
 from pathlib import Path
 from typing import Any
 
-from .config import is_within_framework, resolve_local_uri
+from .config import is_forbidden_mount_path, resolve_local_uri
 from .data_engine import load_dataset_card
 from .db import Database
 from .doc_code import extract_code_outline, extract_pdf_pages
@@ -57,8 +57,8 @@ class RoboDeskMCPServer:
             return {"saved": self.memory.upsert_entry(args)}
         if name == "robodesk_register_asset":
             kind, path_str = args["kind"], args["path"]
-            if is_within_framework(Path(path_str)):
-                raise PermissionError("Cannot mount RoboDesk framework internals as a mutable user asset.")
+            if is_forbidden_mount_path(Path(path_str)):
+                raise PermissionError("Blocked by RoboDesk mount policy: cannot mount framework core, $HOME, system dirs, or hidden tool caches.")
             proj_id = args.get("project_id")
             if kind == "dataset":
                 a = self.workspace.register_dataset(path_str, title=args.get("title"), project_id=proj_id)

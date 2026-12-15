@@ -177,7 +177,20 @@ export function CodeView({ repos, viewport, onUpdateViewport, onRefreshAssets }:
 
         <div className="flex flex-1 overflow-hidden">
           <div className="flex-1 overflow-auto bg-zinc-950 p-4">
-            {fileData && (
+            {fileData?.is_binary ? (
+              fileData.kind === "video" ? (
+                <div className="flex h-full items-center justify-center"><video key={fileData.path} src={api.assetRawUrl(activeRepoId, fileData.path)} controls playsInline className="max-h-full max-w-full rounded-xl border border-zinc-800 bg-black" /></div>
+              ) : fileData.kind === "image" ? (
+                <div className="flex h-full items-center justify-center"><img src={api.assetRawUrl(activeRepoId, fileData.path)} alt={fileData.path} className="max-h-full max-w-full rounded-xl border border-zinc-800 object-contain" /></div>
+              ) : fileData.kind === "pdf" ? (
+                <iframe key={fileData.path} src={api.assetRawUrl(activeRepoId, fileData.path)} className="h-full min-h-[75vh] w-full rounded-xl border border-zinc-800 bg-white" title={fileData.path} />
+              ) : (
+                <div className="mx-auto mt-16 max-w-md rounded-2xl border border-zinc-800 bg-zinc-900/50 p-6 text-center text-xs text-zinc-400">
+                  <div className="mono text-sm font-semibold text-white">{fileData.path}</div>
+                  <div className="mt-2">Binary or large file ({(fileData.size / 1024).toFixed(1)} KB) — skipped raw text decoding to keep the UI responsive.</div>
+                </div>
+              )
+            ) : fileData && (
               <div className="mono text-sm leading-6">
                 {lines.map((ln: string, idx: number) => {
                   const lineNo = (fileData.start_line || 1) + idx;
@@ -186,9 +199,7 @@ export function CodeView({ repos, viewport, onUpdateViewport, onRefreshAssets }:
                     <div
                       key={lineNo}
                       onClick={() => onUpdateViewport({ line: lineNo })}
-                      className={`flex cursor-pointer gap-4 px-2 ${
-                        active ? "bg-emerald-500/20" : "hover:bg-zinc-900"
-                      }`}
+                      className={`flex cursor-pointer gap-4 px-2 ${active ? "bg-emerald-500/20" : "hover:bg-zinc-900"}`}
                     >
                       <span className="w-10 shrink-0 select-none text-right text-zinc-500">{lineNo}</span>
                       <pre className="whitespace-pre text-zinc-100">{ln}</pre>

@@ -181,13 +181,26 @@ def test_full_workbench_api(tmp_path: Path) -> None:
     assert sk_call["result"].get("isError") is not True and "inspect_traj.py" in sk_call["result"]["content"][0]["text"]
     assert client.post("/mcp", json={"jsonrpc": "2.0", "id": 22, "method": "tools/call", "params": {"name": "robodesk_map_repo", "arguments": {"repo_id": repo_id}}}).json()["result"].get("isError") is not True
 
-    # Code-enforced guard: MCP must refuse mounting RoboDesk's own framework repo
+    # Code-enforced guard: MCP must refuse mounting RoboDesk's own framework repo, $HOME, or /tmp
     fw_root = str(Path(__file__).resolve().parent.parent)
-    blocked = client.post(
-        "/mcp",
-        json={"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "robodesk_register_asset", "arguments": {"kind": "repo", "path": fw_root}}},
-    ).json()
-    assert blocked["result"]["isError"] is True
+    for bad_path in (fw_root, str(Path.home()), "/tmp"):
+        blocked = client.post(
+            "/mcp",
+            json={"jsonrpc": "2.0", "id": 3, "method": "tools/call", "params": {"name": "robodesk_register_asset", "arguments": {"kind": "repo", "path": bad_path}}},
+        ).json()
+        assert blocked["result"]["isError"] is True
+
+    # Binary file protection in CodeView & .venv exclusion in repo search
+    bin_repo = tmp_path / "bin_repo"
+    (bin_repo / ".venv" / "lib").mkdir(parents=True)
+    (bin_repo / ".venv" / "lib" / "junk.py").write_text("SECRET_NEEDLE = 1\n", encoding="utf-8")
+    (bin_repo / "app.py").write_text("SECRET_NEEDLE = 2\n", encoding="utf-8")
+    (bin_repo / "weights.pt").write_bytes(b"\x80\x02\x00\x00BINARY_WEIGHTS")
+    brepo = client.post("/api/assets", json={"kind": "repo", "title": "BinRepo", "path": str(bin_repo)}).json()
+    bf = client.get(f"/api/repos/{brepo['id']}/file", params={"path": "weights.pt"}).json()
+    assert bf["is_binary"] is True and bf["content"] == ""
+    bsearch = client.get(f"/api/repos/{brepo['id']}/search", params={"q": "SECRET_NEEDLE"}).json()["matches"]
+    assert len(bsearch) == 1 and bsearch[0]["path"] == "app.py"
 
     # MCP creates a mindmap note cleanly & session deletion cascades messages while preserving memory/notes
     created_note = client.post(

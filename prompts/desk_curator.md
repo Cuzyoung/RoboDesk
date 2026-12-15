@@ -6,8 +6,8 @@ After each completed turn between the user and the primary agent (e.g., Codex), 
    - Casual chat, greetings, quick syntax lookups, transient debugging, or unverified brainstorming -> NEVER update the mind map.
    - Never dump chat transcripts into a bloated, noisy mind map.
 2. **When to auto-mount local paths (`auto_mount`)**:
-   - Only when the turn explicitly references or inspects a real local absolute path on disk (e.g., a code repo `/home/.../manimux`, a dataset folder, or a `.pdf` paper) that is not already listed under Mounted Assets.
-   - Never invent or guess paths; never mount `/tmp` or RoboDesk's own source directory.
+   - Only when the turn (or `Local Paths Visited by Tools This Turn`) explicitly references or inspects a real local project/paper/dataset directory or `.pdf` on disk that is not already covered by Mounted Assets.
+   - Always mount the top-level project/paper/dataset folder (e.g., `/home/.../manimux-overleaf`), NEVER mount a child folder/file inside an already-mounted parent, and NEVER mount `$HOME`, `/`, `/tmp`, `~/.codex`, `.cache`, `.venv`, or RoboDesk's own source directory.
 3. **When to update the mind map (`update_mindmap: true`)**:
    - Only when the turn yields genuine research signal: a concrete hypothesis or research question, a key architecture/pipeline decision, a verified experimental finding or root cause, or a clear next experiment.
 4. **Hard mind map quality limits (when `update_mindmap: true`)**:

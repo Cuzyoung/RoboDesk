@@ -12,7 +12,7 @@ from typing import Any, AsyncIterator
 
 import httpx
 
-from .config import AppConfig, WorkspacePaths, is_within_framework, load_prompt, resolve_local_uri, use_proxy_for_url
+from .config import AppConfig, WorkspacePaths, is_forbidden_mount_path, is_within_framework, load_prompt, resolve_local_uri, use_proxy_for_url
 from .data_engine import load_dataset_card
 from .db import Database, new_id
 from .doc_code import extract_code_outline, extract_pdf_pages, read_repo_file, search_repo
@@ -380,91 +380,36 @@ class RoboticsAgent:
         saved = self.db.append_message(session_id, "assistant", full_text, viewport=viewport, tool_calls=tool_calls_log, ui_actions=ui_actions, memory_hits=memory_hits)
         sess_info = self.db.get_session(session_id) or {}
         proj_id = sess_info.get("project_id") or viewport.get("projectId")
-        asyncio.create_task(self.memory.curate_after_turn(cfg, proj_id, user_message, full_text))
+        observed: list[str] = []
+        for tc in tool_calls_log:
+            for m in re.findall(r"(?:/[A-Za-z0-9._-]+){2,}", str(tc.get("name") or "")):
+                p = Path(m)
+                if p.exists() and not is_forbidden_mount_path(p):
+                    rp = str(p.resolve())
+                    if rp not in observed:
+                        observed.append(rp)
+        asyncio.create_task(self.memory.curate_after_turn(cfg, proj_id, user_message, full_text, observed_paths=observed))
         yield {"type": "done", "message": saved, "ui_actions": ui_actions, "memory_hits": memory_hits, "routed_skills": routed_skills_meta}
 
     async def _run_local_assistant(
         self, prompt: str, viewport: dict[str, Any], tool_calls_log: list[dict[str, Any]], ui_actions: list[dict[str, Any]]
     ) -> AsyncIterator[dict[str, Any]]:
-        """Offline fallback executing real workspace tools when no Codex CLI or API key is configured."""
-        low, view, parts = prompt.lower(), viewport.get("view", "chat"), []
-        ds_id = viewport.get("datasetId")
-        if not ds_id and any(k in low for k in ("data", "dataset", "episode", "traj", "spike", "vel", "audit", "format", "structure", "manimux")):
-            ds = self.db.list_assets(kind="dataset", limit=1)
-            ds_id = ds[0]["id"] if ds else None
-
-        if ds_id and any(k in low for k in ("format", "structure", "inspect", "schema", "manimux")):
-            code = (
-                "import os\nfrom collections import Counter\nfrom pathlib import Path\n"
-                "r=Path(os.environ['TARGET_ASSET_PATH']); fs=[p for p in r.rglob('*') if p.is_file() and not any(x.startswith('.') for x in p.parts)]\n"
-                "print(f'Dir: {r}\\nFiles: {len(fs)} | Extensions: {dict(Counter(p.suffix.lower() or \"(none)\" for p in fs).most_common(10))}')\n"
-                "for p in sorted(fs)[:15]: print(f'  - {p.relative_to(r)} ({p.stat().st_size/1024:.1f} KB)')\n"
-            )
-            yield {"type": "tool_start", "name": "run_python_analysis", "args": {"title": "Dataset Structure Inspection"}}
-            res = self.execute_tool("run_python_analysis", {"title": "Dataset Structure Inspection", "code": code, "target_asset_id": ds_id}, ui_actions)
-            tool_calls_log.append({"name": "run_python_analysis", "result": res})
-            yield {"type": "tool_result", "name": "run_python_analysis", "result": res}
-            parts.append(f"Scanned dataset layout:\n```text\n{(res.get('stdout') or '').strip()}\n```\n")
-        elif ds_id and any(k in low for k in ("audit", "anomaly", "fail", "spike", "vel", "analyze", "stat", "traj")):
-            yield {"type": "tool_start", "name": "dataset_quality_audit", "args": {"dataset_id": ds_id}}
+        """Minimal offline fallback when no CLI or API provider is configured."""
+        low, ds_id, parts = prompt.lower(), viewport.get("datasetId"), []
+        if ds_id and any(k in low for k in ("audit", "spike", "vel", "analyze")):
             run = self.workflows.run("dataset_quality_audit", ds_id)
             issues = (run.get("result") or {}).get("issues") or []
             tool_calls_log.append({"name": "dataset_quality_audit", "result": {"issues": len(issues)}})
-            yield {"type": "tool_result", "name": "dataset_quality_audit", "result": {"issues": len(issues)}}
-            code = (
-                "import csv, os, statistics\nfrom pathlib import Path\nr=Path(os.environ['TARGET_ASSET_PATH'])\n"
-                "eps=sorted((r/'episodes').iterdir()) if (r/'episodes').is_dir() else [r]\n"
-                "for ep in eps:\n  fp=ep/'signals.csv'\n  if not fp.exists(): continue\n  rows=list(csv.DictReader(fp.open()))\n"
-                "  if 'eef_vel' in rows[0]: v=[float(x['eef_vel']) for x in rows]; print(f'{ep.name}: steps={len(rows)}, mean={statistics.mean(v):.3f}, max={max(v):.3f}')\n"
-            )
-            yield {"type": "tool_start", "name": "run_python_analysis", "args": {"title": "Episode Velocity Summary"}}
-            py_res = self.execute_tool("run_python_analysis", {"title": "Episode Velocity Summary", "code": code, "target_asset_id": ds_id}, ui_actions)
-            tool_calls_log.append({"name": "run_python_analysis", "result": py_res})
-            yield {"type": "tool_result", "name": "run_python_analysis", "result": py_res}
-            parts.append(f"Completed quality audit and velocity stats. Found **{len(issues)} issue(s)**:\n")
-            for it in issues[:6]:
-                parts.append(f"- **{it['episode_id']}** (`{it['kind']}`): {it['detail']}\n")
             first_timed = next((i for i in issues if "time_sec" in i), None)
             if first_timed:
                 act = {"action": "highlight_time_range", "payload": {"datasetId": ds_id, "episodeId": first_timed["episode_id"], "tStart": max(0.0, first_timed["time_sec"] - 0.5), "tEnd": first_timed["time_sec"] + 0.5}}
-                ui_actions.append(act)
-                yield {"type": "ui_action", "ui_action": act}
-            if py_res.get("stdout"):
-                parts.append(f"\n**Python Output** (Artifact `{py_res['artifact_id']}`):\n```text\n{py_res['stdout'].strip()}\n```\n")
-        elif view == "code" or any(k in low for k in ("code", "repo", "policy", "dataflow", "arch")):
-            repo_id = viewport.get("repoId") or (self.db.list_assets(kind="repo", limit=1) or [{}])[0].get("id")
-            repo = self.db.get_asset(repo_id) if repo_id else None
-            path = resolve_local_uri(repo["uri"]) if repo else None
-            if repo and path and path.exists():
-                outline = extract_code_outline(path, viewport.get("filePath"))
-                tool_calls_log.append({"name": "code_outline", "result": outline})
-                if viewport.get("filePath"):
-                    syms = ", ".join(f"`{s['name']}` (L{s['line']})" for s in outline.get("symbols", []))
-                    parts.append(f"Symbols in `{viewport['filePath']}`: {syms or 'none'}\n")
-                else:
-                    parts.append(f"Indexed repo **{repo['title']}** ({outline.get('file_count', 0)} files):\n")
-                    for role, files in outline.get("robotics_map", {}).items():
-                        if files:
-                            parts.append(f"- **{role}**: {', '.join(f'`{f}`' for f in files[:6])}\n")
-        elif view == "papers" or any(k in low for k in ("paper", "backbone", "vla", "limitation")):
-            pid = viewport.get("paperId") or (self.db.list_assets(kind="paper", limit=1) or [{}])[0].get("id")
-            if pid:
-                res = self.execute_tool("read_paper_pages", {"paper_id": pid, "start_page": 1, "end_page": 2}, ui_actions)
-                card = (res.get("card") or {}).get("fields") or {}
-                parts.append(f"Key highlights for **{res.get('title', '')}**:\n")
-                for k in ("backbone", "action_space", "action_horizon", "embodiment", "limitations"):
-                    if card.get(k):
-                        parts.append(f"- **{k}**: {card[k]}\n")
+                ui_actions.append(act); yield {"type": "ui_action", "ui_action": act}
+            parts.append(f"Offline audit found **{len(issues)} issue(s)** on `{viewport.get('episodeId') or ds_id}`:\n" + "\n".join(f"- **{i['episode_id']}** (`{i['kind']}`): {i['detail']}" for i in issues[:5]))
         else:
-            hits = self.db.search_assets(prompt, limit=5)
-            parts.append("Offline local mode. Matching workspace assets:\n")
-            for a in hits:
-                parts.append(f"- `[{a['kind']}]` **{a['title']}** (`@{a['id']}`)\n")
-            parts.append("\nOpen **Settings** to connect **Codex CLI** or an API provider for full research chat.")
-
+            parts.append("Offline mode: connect **Codex CLI**, **Claude CLI**, or an API key in **Settings** (or the composer bar below) to run live research tasks.")
         text = "".join(parts)
-        for i in range(0, len(text), 32):
-            yield {"type": "delta", "text": text[i : i + 32]}
+        for i in range(0, len(text), 40):
+            yield {"type": "delta", "text": text[i : i + 40]}
 
     async def _run_llm_provider(
         self, cfg: AppConfig, history: list[dict[str, Any]], user_message: str,

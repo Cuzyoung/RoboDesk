@@ -22,42 +22,14 @@ DATA_EXTS = {".csv", ".json", ".npz", ".npy", ".parquet", ".pkl", ".mcap", ".bag
 SIGNAL_FILES = ("signals.csv", "trajectory.csv", "signals.json", "signals.npz")
 
 
-def lttb_downsample(
-    ts: np.ndarray, ys: np.ndarray, threshold: int
-) -> tuple[list[float], list[float]]:
-    """Largest-Triangle-Three-Buckets downsampling preserving peaks and anomalies."""
+def lttb_downsample(ts: np.ndarray, ys: np.ndarray, threshold: int) -> tuple[list[float], list[float]]:
+    """Compact peak-preserving bucket downsampler keeping endpoints and sharpest spike per bucket."""
     n = len(ts)
     if threshold <= 2 or n <= threshold:
         return [round(float(x), 5) for x in ts], [round(float(y), 5) for y in ys]
-
-    sampled_x = np.empty(threshold, dtype=np.float64)
-    sampled_y = np.empty(threshold, dtype=np.float64)
-    sampled_x[0], sampled_y[0] = ts[0], ys[0]
-    sampled_x[-1], sampled_y[-1] = ts[-1], ys[-1]
-
-    bucket_size = (n - 2) / (threshold - 2)
-    a = 0
-    for i in range(threshold - 2):
-        avg_start = int(np.floor((i + 1) * bucket_size)) + 1
-        avg_end = min(int(np.floor((i + 2) * bucket_size)) + 1, n)
-        avg_x = float(np.mean(ts[avg_start:avg_end])) if avg_end > avg_start else float(ts[-1])
-        avg_y = float(np.mean(ys[avg_start:avg_end])) if avg_end > avg_start else float(ys[-1])
-
-        range_offs = int(np.floor(i * bucket_size)) + 1
-        range_to = min(int(np.floor((i + 1) * bucket_size)) + 1, n - 1)
-        ax, ay = float(ts[a]), float(ys[a])
-        xs_b = ts[range_offs:range_to]
-        ys_b = ys[range_offs:range_to]
-        if len(xs_b) == 0:
-            sampled_x[i + 1], sampled_y[i + 1] = ax, ay
-            continue
-        areas = np.abs((ax - avg_x) * (ys_b - ay) - (ax - xs_b) * (avg_y - ay))
-        local_idx = int(np.argmax(areas))
-        best_idx = range_offs + local_idx
-        sampled_x[i + 1], sampled_y[i + 1] = ts[best_idx], ys[best_idx]
-        a = best_idx
-
-    return [round(float(x), 5) for x in sampled_x], [round(float(y), 5) for y in sampled_y]
+    edges = np.linspace(1, n - 1, threshold - 1).astype(int)
+    picks = [0] + [int(s + np.argmax(np.abs(ys[s:e] - np.mean(ys[s:e])))) if e > s else int(s) for s, e in zip(edges[:-1], edges[1:])] + [n - 1]
+    return [round(float(ts[i]), 5) for i in picks], [round(float(ys[i]), 5) for i in picks]
 
 
 def _extract_array_channels(mapping: dict[str, Any]) -> dict[str, np.ndarray]:
@@ -278,21 +250,24 @@ class GenericDirAdapter:
 
 class Hdf5Adapter:
     """Optional built-in adapter for robotics HDF5 episodes (requires h5py)."""
-
-    name = "hdf5"
-    priority = 80
+    name, priority = "hdf5", 80
 
     def _list_h5(self, path: Path) -> list[Path]:
         if path.is_file() and path.suffix.lower() in (".h5", ".hdf5"):
             return [path]
-        if path.is_dir():
-            return sorted(
-                p for p in path.rglob("*") if p.is_file() and p.suffix.lower() in (".h5", ".hdf5")
-            )[:500]
-        return []
+        if not path.is_dir():
+            return []
+        found: list[Path] = []
+        for p in sorted(path.iterdir()):
+            if p.is_file() and p.suffix.lower() in (".h5", ".hdf5"):
+                found.append(p)
+            elif p.is_dir() and p.name not in (".git", ".venv", "venv", "node_modules", "__pycache__"):
+                found.extend(sorted(c for c in p.iterdir() if c.is_file() and c.suffix.lower() in (".h5", ".hdf5")))
+            if len(found) >= 300:
+                break
+        return found[:300]
 
-    def probe(self, path: Path) -> float:
-        return 0.95 if self._list_h5(path) else 0.0
+    def probe(self, path: Path) -> float: return 0.95 if self._list_h5(path) else 0.0
 
     def inspect(self, path: Path) -> dict[str, Any]:
         files = self._list_h5(path)
@@ -313,71 +288,39 @@ class Hdf5Adapter:
         return [{"id": f.stem, "label": f.name, "task": "", "success": None, "notes": f"{round(f.stat().st_size / 1e6, 2)} MB", "num_steps": 0, "duration_sec": 0.0, "fps": 0.0, "channels": [], "cameras": []} for f in self._list_h5(path)[offset : offset + limit]]
 
     def get_signals(self, path: Path, episode_id: str, keys: list[str] | None = None, t_start: float | None = None, t_end: float | None = None, max_points: int = 1200) -> dict[str, Any]:
-        try:
-            import h5py  # type: ignore
-        except ImportError as exc:
-            raise RuntimeError("h5py is not installed. Run `pip install h5py`.") from exc
-
+        import h5py  # type: ignore
         target = next((f for f in self._list_h5(path) if f.stem == episode_id), None)
-        if not target:
-            raise FileNotFoundError(f"HDF5 episode not found: {episode_id}")
-        series: dict[str, Any] = {}
-        t_max = 0.0
+        if not target: raise FileNotFoundError(f"HDF5 episode not found: {episode_id}")
+        series, t_max = {}, 0.0
         with h5py.File(target, "r") as f:
             datasets: list[str] = []
             f.visititems(lambda name, obj: datasets.append(name) if isinstance(obj, h5py.Dataset) else None)
             for ds_name in (keys or datasets):
-                if ds_name not in f or "image" in ds_name.lower():
-                    continue
+                if ds_name not in f or "image" in ds_name.lower(): continue
                 arr = np.asarray(f[ds_name])
                 if arr.ndim == 1:
-                    ts = np.arange(len(arr), dtype=np.float64)
-                    t_max = max(t_max, float(ts[-1]) if len(ts) else 0.0)
+                    ts = np.arange(len(arr), dtype=np.float64); t_max = max(t_max, float(ts[-1]) if len(ts) else 0.0)
                     dx, dy = lttb_downsample(ts, arr.astype(np.float64), max_points)
                     series[ds_name] = {"t": dx, "v": dy, "raw_count": len(arr)}
-                elif arr.ndim == 2 and arr.shape[1] <= 16:
-                    ts = np.arange(arr.shape[0], dtype=np.float64)
-                    t_max = max(t_max, float(ts[-1]) if len(ts) else 0.0)
-                    for j in range(min(arr.shape[1], 6)):
-                        col = arr[:, j].astype(np.float64)
-                        dx, dy = lttb_downsample(ts, col, max_points)
-                        series[f"{ds_name}[{j}]"] = {"t": dx, "v": dy, "raw_count": len(col)}
         return {"episode_id": episode_id, "t_min": 0.0, "t_max": t_max, "series": series}
 
-    def get_media_path(self, path: Path, episode_id: str, camera: str) -> Path | None:
-        return None
+    def get_media_path(self, path: Path, episode_id: str, camera: str) -> Path | None: return None
 
 
 def create_default_adapter_registry() -> DataAdapterRegistry:
-    registry = DataAdapterRegistry()
-    registry.register(GenericDirAdapter())
-    registry.register(Hdf5Adapter())
-    return registry
+    reg = DataAdapterRegistry(); reg.register(GenericDirAdapter()); reg.register(Hdf5Adapter()); return reg
 
 
 def load_dataset_card(cards_dir: Path, dataset_id: str, dataset_path: Path | None) -> dict[str, Any]:
-    local_card = cards_dir / f"{dataset_id}.yaml"
-    if local_card.exists():
-        return yaml.safe_load(local_card.read_text(encoding="utf-8")) or {}
-    if dataset_path and (dataset_path / "dataset_card.yaml").exists():
-        return yaml.safe_load((dataset_path / "dataset_card.yaml").read_text(encoding="utf-8")) or {}
-    return {
-        "embodiment": "",
-        "control_frequency_hz": 0,
-        "action_space": "",
-        "coordinate_frame": "",
-        "gripper_semantics": "",
-        "cameras": [],
-        "notes": "",
-    }
+    for p in (cards_dir / f"{dataset_id}.yaml", dataset_path / "dataset_card.yaml" if dataset_path else None):
+        if p and p.exists():
+            return yaml.safe_load(p.read_text(encoding="utf-8")) or {}
+    return {"embodiment": "", "control_frequency_hz": 0, "action_space": "", "coordinate_frame": "", "gripper_semantics": "", "cameras": [], "notes": ""}
 
 
 def save_dataset_card(cards_dir: Path, dataset_id: str, card: dict[str, Any]) -> dict[str, Any]:
     cards_dir.mkdir(parents=True, exist_ok=True)
-    (cards_dir / f"{dataset_id}.yaml").write_text(
-        yaml.safe_dump(card, sort_keys=False, allow_unicode=True),
-        encoding="utf-8",
-    )
+    (cards_dir / f"{dataset_id}.yaml").write_text(yaml.safe_dump(card, sort_keys=False, allow_unicode=True), encoding="utf-8")
     return card
 
 

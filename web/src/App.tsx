@@ -195,7 +195,7 @@ export default function App() {
 
   const projects = assets.filter((a) => a.kind === "project");
   const projectAssets = activeProjectId
-    ? assets.filter((a) => a.kind !== "project" && (!a.project_id || a.project_id === activeProjectId))
+    ? assets.filter((a) => a.kind !== "project" && a.project_id === activeProjectId)
     : assets.filter((a) => a.kind !== "project");
   const activeProj = projects.find((p) => p.id === activeProjectId);
   const projectNotes = projectAssets.filter((a) => a.kind === "note");

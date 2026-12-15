@@ -10,7 +10,7 @@ from typing import Any
 
 import yaml
 
-from .config import WorkspacePaths, to_local_uri
+from .config import WorkspacePaths, is_forbidden_mount_path, to_local_uri
 from .data_engine import load_dataset_card
 from .db import Database
 from .doc_code import default_paper_card, extract_code_outline, extract_pdf_pages
@@ -37,8 +37,10 @@ class WorkspaceManager:
     def __init__(self, paths: WorkspacePaths, db: Database, adapters: DataAdapterRegistry, memory: MemoryService) -> None:
         self.paths, self.db, self.adapters, self.memory = paths, db, adapters, memory
 
-    def register_dataset(self, path_str: str, title: str | None = None, project_id: str | None = None) -> dict[str, Any]:
+    def register_dataset(self, path_str: str, title: str | None = None, project_id: str | None = None, allow_internal: bool = False) -> dict[str, Any]:
         path = Path(path_str).expanduser().resolve()
+        if not allow_internal and is_forbidden_mount_path(path):
+            raise ValueError(f"Blocked mount path: {path}")
         if not path.exists():
             raise FileNotFoundError(f"Dataset path not found: {path}")
         adapter = self.adapters.resolve(path)
@@ -47,10 +49,12 @@ class WorkspaceManager:
         card = load_dataset_card(self.paths.cards_dir, asset["id"], path)
         return self.db.update_asset(asset["id"], meta={"inspect": info, "card": card}) or asset
 
-    def register_paper(self, title: str, path_str: str | None = None, project_id: str | None = None, summary: str = "", card: dict[str, Any] | None = None, body: str = "") -> dict[str, Any]:
+    def register_paper(self, title: str, path_str: str | None = None, project_id: str | None = None, summary: str = "", card: dict[str, Any] | None = None, body: str = "", allow_internal: bool = False) -> dict[str, Any]:
         uri = None
         if path_str:
             p = Path(path_str).expanduser().resolve()
+            if not allow_internal and is_forbidden_mount_path(p):
+                raise ValueError(f"Blocked mount path: {p}")
             if not p.exists():
                 raise FileNotFoundError(f"Paper file not found: {p}")
             uri = to_local_uri(p)
@@ -62,8 +66,10 @@ class WorkspaceManager:
             asset = self.db.update_asset(asset["id"], meta=meta, body="\n\n".join(pg["text"] for pg in pages)[:40000] or body) or asset
         return asset
 
-    def register_repo(self, path_str: str, title: str | None = None, project_id: str | None = None) -> dict[str, Any]:
+    def register_repo(self, path_str: str, title: str | None = None, project_id: str | None = None, allow_internal: bool = False) -> dict[str, Any]:
         path = Path(path_str).expanduser().resolve()
+        if not allow_internal and is_forbidden_mount_path(path):
+            raise ValueError(f"Blocked mount path: {path}")
         if not path.exists() or not path.is_dir():
             raise FileNotFoundError(f"Repo directory not found: {path}")
         outline = extract_code_outline(path)
@@ -158,8 +164,8 @@ class WorkspaceManager:
         )
 
         project = self.db.create_asset("project", "Bimanual Peg-in-Hole VLA Study (Demo)", summary="Built-in sample project. Clear anytime in one click.", tags=["VLA", "Manipulation", "demo"])
-        ds = self.register_dataset(str(ds_dir), title="ALOHA Peg Insertion (Demo 100Hz)", project_id=project["id"])
-        repo = self.register_repo(str(repo_dir), title="mini_vla_policy", project_id=project["id"])
+        ds = self.register_dataset(str(ds_dir), title="ALOHA Peg Insertion (Demo 100Hz)", project_id=project["id"], allow_internal=True)
+        repo = self.register_repo(str(repo_dir), title="mini_vla_policy", project_id=project["id"], allow_internal=True)
         self.db.update_asset(ds["id"], tags=[*(ds.get("tags") or []), "demo"])
         self.db.update_asset(repo["id"], tags=[*(repo.get("tags") or []), "demo"])
         p_card = default_paper_card("VLA")
@@ -174,7 +180,7 @@ class WorkspaceManager:
             "real_world_eval": "Contact-rich manipulation tasks at 50-100Hz",
             "limitations": "Sensitive to gripper closure velocity spikes & observation latency >40ms",
         })
-        paper = self.register_paper("Flow-Matching VLA (Demo)", path_str=str(paper_md), project_id=project["id"], summary="VLM backbone + continuous flow matching action expert.", card=p_card)
+        paper = self.register_paper("Flow-Matching VLA (Demo)", path_str=str(paper_md), project_id=project["id"], summary="VLM backbone + continuous flow matching action expert.", card=p_card, allow_internal=True)
         self.db.update_asset(paper["id"], tags=[*(paper.get("tags") or []), "demo"])
         note = self.db.create_asset(
             "note", "Hypothesis: Filter Gripper Velocity Spikes", project_id=project["id"],

@@ -14,7 +14,7 @@ from typing import Any
 import httpx
 import yaml
 
-from .config import AppConfig, WorkspacePaths, is_within_framework, load_prompt, resolve_local_uri, use_proxy_for_url
+from .config import AppConfig, WorkspacePaths, is_forbidden_mount_path, is_within_framework, load_prompt, resolve_local_uri, use_proxy_for_url
 from .db import Database, new_id, utc_now
 
 LINK_PATTERN = re.compile(r"@([a-z]{3}_[0-9a-f]{6,12})")
@@ -432,7 +432,7 @@ class MemoryService:
 
     async def curate_after_turn(
         self, cfg: AppConfig, project_id: str | None, user_msg: str, assistant_msg: str,
-        parsed_override: dict[str, Any] | None = None,
+        parsed_override: dict[str, Any] | None = None, observed_paths: list[str] | None = None,
     ) -> dict[str, Any]:
         """Cheap post-turn Desk Curator (DeepSeek): auto-mounts real paths & selectively refines concise Mind Map."""
         cc = cfg.consolidator
@@ -442,15 +442,17 @@ class MemoryService:
         self.is_curating = True
         try:
             assets = self.db.list_assets(project_id=project_id, limit=60) if project_id else self.db.list_assets(limit=60)
-            existing_paths = {str(resolve_local_uri(a.get("uri")).resolve()) for a in assets if a.get("uri") and resolve_local_uri(a.get("uri"))}
+            existing_objs = [rp.resolve() for a in assets if a.get("uri") and (rp := resolve_local_uri(a.get("uri")))]
             mind_note = next((a for a in assets if a["kind"] == "note" and "auto-mindmap" in (a.get("tags") or [])), None)
             if parsed_override is not None:
                 parsed = parsed_override
             else:
                 mounted_list = "\n".join(f"- [{a['kind']}] {a['title']} ({a.get('uri') or ''})" for a in assets if a["kind"] in ("repo", "dataset", "paper"))
+                visited_list = "\n".join(f"- {p}" for p in (observed_paths or [])[:12])
                 prompt = (
                     f"{load_prompt('desk_curator')}\n\n"
                     f"## Mounted Assets\n{mounted_list or '(none)'}\n\n"
+                    f"## Local Paths Visited by Tools This Turn\n{visited_list or '(none)'}\n\n"
                     f"## Existing Mind Map\n{(mind_note.get('body') if mind_note else '')[:1600] or '(none yet)'}\n\n"
                     f"## Latest Turn\n[User] {user_msg[:1500]}\n[Assistant] {assistant_msg[:2600]}"
                 )
@@ -461,13 +463,16 @@ class MemoryService:
                 if kind not in ("repo", "dataset", "paper") or not raw_path:
                     continue
                 p = Path(raw_path).expanduser()
-                if not p.exists() or is_within_framework(p) or str(p.resolve()) in existing_paths:
+                if not p.exists() or is_forbidden_mount_path(p):
                     continue
-                if kind in ("repo", "dataset") and not p.is_dir():
+                rp = p.resolve()
+                if any(rp == ex or ex in rp.parents for ex in existing_objs):
                     continue
-                title = str(item.get("title") or p.name)[:60]
-                self.db.create_asset(kind, title, uri=f"local://{p.resolve()}", project_id=project_id, summary=str(item.get("summary") or "")[:160], tags=["auto-mounted"])
-                existing_paths.add(str(p.resolve()))
+                if kind in ("repo", "dataset") and not rp.is_dir():
+                    continue
+                title = str(item.get("title") or rp.name)[:60]
+                self.db.create_asset(kind, title, uri=f"local://{rp}", project_id=project_id, summary=str(item.get("summary") or "")[:160], tags=["auto-mounted"])
+                existing_objs.append(rp)
                 mounted_titles.append(f"{kind}:{title}")
             mindmap_id: str | None = None
             if parsed.get("update_mindmap") is True:
