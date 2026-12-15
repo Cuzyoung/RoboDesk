@@ -1,19 +1,26 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 460 96" width="460" height="96" fill="none">
-  <!-- Pure flat monochrome Apple-style robot mark (optically centered at y=48) -->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 470 108" width="470" height="108" fill="none">
+  <!-- Pure flat vector redraw of RoboDesk v1 robot head (zero gradients, zero white fringe) -->
   <g>
-    <rect x="17" y="21" width="66" height="54" rx="17" stroke="#F5F5F7" stroke-width="10"/>
-    <rect x="36.5" y="40" width="8.5" height="16" rx="4.25" fill="#F5F5F7"/>
-    <rect x="55" y="40" width="8.5" height="16" rx="4.25" fill="#F5F5F7"/>
+    <!-- Side ears -->
+    <rect x="10" y="39" width="16" height="30" rx="8" fill="#1D4ED8"/>
+    <rect x="86" y="39" width="16" height="30" rx="8" fill="#1D4ED8"/>
+    <!-- Smooth sculpted flat cobalt head silhouette -->
+    <path d="M56 15 C31 15 18 30 18 52 C18 76 28 91 56 91 C84 91 94 76 94 52 C94 30 81 15 56 15 Z" fill="#1D4ED8"/>
+    <!-- Recessed flat dark visor -->
+    <rect x="27" y="38" width="58" height="32" rx="16" fill="#0B1324"/>
+    <!-- Twin flat sky-blue capsule eyes -->
+    <rect x="39" y="46" width="10" height="16" rx="5" fill="#38BDF8"/>
+    <rect x="63" y="46" width="10" height="16" rx="5" fill="#38BDF8"/>
   </g>
 
-  <!-- Unified flat SF Pro Semibold wordmark -->
+  <!-- Unified bold geometric wordmark (identical font & weight for Robo and Desk) -->
   <text
-    x="108"
-    y="69"
+    x="122"
+    y="74"
     fill="#F5F5F7"
     font-family="-apple-system, BlinkMacSystemFont, 'SF Pro Display', 'Inter', 'Helvetica Neue', 'Segoe UI', sans-serif"
     font-size="60"
-    font-weight="600"
-    letter-spacing="-2.1"
+    font-weight="700"
+    letter-spacing="-2"
   >RoboDesk</text>
 </svg>

@@ -246,12 +246,15 @@ export default function App() {
       {/* Global Discoverable Top Workbench Bar */}
       <header className="flex h-12 shrink-0 items-center justify-between border-b border-zinc-800 bg-zinc-950 px-4">
         <div className="flex items-center gap-2.5">
-          <svg viewBox="0 0 96 80" className="h-5 w-6 shrink-0" fill="none" aria-hidden="true">
-            <rect x="13" y="13" width="70" height="54" rx="17" stroke="#F5F5F7" strokeWidth="10" />
-            <rect x="34" y="32" width="9" height="16" rx="4.5" fill="#F5F5F7" />
-            <rect x="53" y="32" width="9" height="16" rx="4.5" fill="#F5F5F7" />
+          <svg viewBox="0 0 112 106" className="h-6 w-6 shrink-0" fill="none" aria-hidden="true">
+            <rect x="10" y="38" width="16" height="30" rx="8" fill="#1D4ED8" />
+            <rect x="86" y="38" width="16" height="30" rx="8" fill="#1D4ED8" />
+            <path d="M56 14 C31 14 18 29 18 51 C18 75 28 90 56 90 C84 90 94 75 94 51 C94 29 81 14 56 14 Z" fill="#1D4ED8" />
+            <rect x="27" y="37" width="58" height="32" rx="16" fill="#0B1324" />
+            <rect x="39" y="45" width="10" height="16" rx="5" fill="#38BDF8" />
+            <rect x="63" y="45" width="10" height="16" rx="5" fill="#38BDF8" />
           </svg>
-          <span className="text-base font-semibold tracking-tight text-[#F5F5F7]">RoboDesk</span>
+          <span className="text-base font-bold tracking-tight text-[#F5F5F7]">RoboDesk</span>
           <span className="text-zinc-700">/</span>
           <span className="max-w-[200px] truncate text-sm font-medium text-sky-300">
             {activeProj?.title || "Workspace"}
