@@ -12,7 +12,7 @@ interface Props {
   onRefreshAssets: () => void;
 }
 
-const RADAR_DOMAINS = ["all", "real_world_inference", "vla", "real2sim", "control", "wbi", "benchmark", "world_model"];
+const RADAR_DOMAINS = ["all", "real_world_inference", "rua", "vla", "real2sim", "control", "wbi", "benchmark", "world_model"];
 
 export function MindView({ assets, notes, viewport, onUpdateViewport, onRefreshAssets }: Props) {
   const [tab, setTab] = useState<"priors" | "radar" | "notes" | "memory">("priors");

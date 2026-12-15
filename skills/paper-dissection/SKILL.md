@@ -42,7 +42,11 @@ Always extract concrete numbers and physical assumptions rather than marketing c
 11. **Inference** (Control Hz, end-to-end latency in ms, async/chunked execution)
 12. **Limitations** (Failure modes, contact sensitivity, latency ceiling, unstated assumptions)
 
-## Output Discipline
+## Output Discipline & Expert Benchmark Sense
 - Cite exact page numbers from `robodesk_read_paper`.
 - Explicitly distinguish what is **verified in experiments** vs **claimed without ablation**.
+- **Calibrate benchmarks like a hands-on roboticist (do NOT be fooled by benchmark names)**:
+  - Treat static VQA suites (`ERQA`, `RealWorldQA`, `MMMU`) in robot-policy/RUA papers purely as **semantic-retention sanity checks**—small ±2–5% swings do NOT indicate strong or broken physical reasoning.
+  - Treat saturated suites (e.g., standard in-domain `LIBERO`) as baseline sanity checks rather than proof of open-world generalization; look instead at held-out zero-shot transfer, real-robot trial counts `N`, contact complexity, wall-clock execution speed, and fair baseline tuning.
+  - Always check the researcher's personal taste priors (`robodesk_recall_memory`) and generalize their domain know-how when judging significance.
 - End with 2 concrete, testable follow-up hypotheses linked to the researcher's mounted datasets/repos.

@@ -45,7 +45,7 @@ def test_full_workbench_api(tmp_path: Path) -> None:
         "robotics-research-core", "trajectory-diagnostics", "paper-dissection", "codebase-dataflow",
         "research-mindmap", "memory-and-pitfalls", "experiment-analysis", "skill-builder",
         "embodied-real-world-inference", "embodied-robot-control", "embodied-real2sim",
-        "embodied-vla-and-benchmarks", "embodied-whole-body",
+        "embodied-vla-and-benchmarks", "embodied-whole-body", "embodied-rua",
     }
     assert builtin.issubset(skill_names)
     assert all(s.get("features", {}).get("intents") and s.get("features", {}).get("not_when") for s in skills if s["name"] in builtin)

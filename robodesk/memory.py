@@ -79,6 +79,7 @@ STARTER_ENTRIES = [
 
 
 SEED_RADAR_PAPERS = [
+    {"id": "arxiv:2612.06021", "date": "2026-12-09", "domain": "rua", "tier": "S", "title": "Fast-RUA: Post-Training a Real-Time Robot-Use Agent", "url": "https://arxiv.org/abs/2612.06021", "code": "https://github.com/roboterax/Fast-RUA", "why": "3D perception Python harness + non-thinking concise SFT + 650 GPU-h GRPO RL turns local 27B VLM into sub-second zero-shot RUA."},
     {"id": "arxiv:2506.07339", "date": "2025-06-09", "domain": "real_world_inference", "tier": "S", "title": "Real-Time Execution of Action Chunking Flow Policies (RTC)", "url": "https://arxiv.org/abs/2506.07339", "code": "https://github.com/Physical-Intelligence/real-time-chunking-kinetix", "why": "Asynchronous inpainting-guided action chunk continuation eliminates inference pause-and-go on real robots."},
     {"id": "arxiv:2410.24164", "date": "2024-10-31", "domain": "vla", "tier": "S", "title": "pi0: A Vision-Language-Action Flow Model for General Robot Control", "url": "https://arxiv.org/abs/2410.24164", "code": "https://github.com/Physical-Intelligence/openpi", "why": "Pairs pretrained PaliGemma VLM with a continuous flow-matching action expert for 50Hz dexterous control."},
     {"id": "arxiv:2504.16054", "date": "2025-04-22", "domain": "vla", "tier": "S", "title": "pi0.5: A Vision-Language-Action Model with Open-World Generalization", "url": "https://arxiv.org/abs/2504.16054", "code": "https://github.com/Physical-Intelligence/openpi", "why": "Co-trains heterogeneous robot and web data for zero-shot generalization in completely unseen homes."},
@@ -583,14 +584,15 @@ class MemoryService:
                 title = re.sub(r"\s+", " ", entry.findtext("a:title", "", ns) or "").strip()
                 abstract = re.sub(r"\s+", " ", entry.findtext("a:summary", "", ns) or "").strip()
                 code_m = re.search(r"https?://(?:github\.com|huggingface\.co)/[^\s\)\],;\"'>]+", abstract)
-                cands.append({"id": pid, "date": (entry.findtext("a:published", "", ns) or "")[:10], "title": title, "url": f"https://arxiv.org/abs/{m_id.group(1)}", "code": code_m.group(0).rstrip(".") if code_m else "", "abstract": abstract[:520]})
+                cands.append({"id": pid, "date": (entry.findtext("a:published", "", ns) or "")[:10], "title": title, "url": f"https://arxiv.org/abs/{m_id.group(1)}", "code": code_m.group(0).rstrip(".") if code_m else "", "abstract": abstract[:1400]})
             if not cands:
                 data["last_refreshed_at"] = utc_now()
                 data["last_summary"] = "Checked arXiv cs.RO — no unseen papers."
                 self._save_radar(data)
                 return {"status": "up_to_date", "checked": 0, "added": 0, "pruned": 0, "summary": data["last_summary"]}
             a_tier = [{"id": p["id"], "domain": p.get("domain"), "title": p.get("title"), "why": p.get("why", "")} for p in (data.get("papers") or []) if p.get("tier") == "A"][:25]
-            prompt = f"{load_prompt('paper_radar')}\n\n## New arXiv cs.RO Candidates ({len(cands)})\n{json.dumps(cands, ensure_ascii=False)}\n\n## Existing A-Tier Entries (prune only if clearly weak/superseded)\n{json.dumps(a_tier, ensure_ascii=False)}"
+            taste = "\n".join(f"- [{e['domain']}] {e['title']}: {e['content']}" for e in self.list_entries() if e.get("domain") in ("papers_ideas", "profile"))[:1500]
+            prompt = f"{load_prompt('paper_radar')}\n\n## Researcher's Personal Taste & Know-How\n{taste or '(none yet)'}\n\n## New arXiv cs.RO Candidates ({len(cands)})\n{json.dumps(cands, ensure_ascii=False)}\n\n## Existing A-Tier Entries (prune only if clearly weak/superseded)\n{json.dumps(a_tier, ensure_ascii=False)}"
             parsed = await self._call_cheap_json(cfg, prompt, timeout=45.0)
             by_id = {c["id"]: c for c in cands}
             added, pruned, papers = 0, 0, list(data.get("papers") or [])
