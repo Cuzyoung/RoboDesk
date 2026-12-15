@@ -592,7 +592,8 @@ class MemoryService:
                 return {"status": "up_to_date", "checked": 0, "added": 0, "pruned": 0, "summary": data["last_summary"]}
             a_tier = [{"id": p["id"], "domain": p.get("domain"), "title": p.get("title"), "why": p.get("why", "")} for p in (data.get("papers") or []) if p.get("tier") == "A"][:25]
             taste = "\n".join(f"- [{e['domain']}] {e['title']}: {e['content']}" for e in self.list_entries() if e.get("domain") in ("papers_ideas", "profile"))[:1500]
-            prompt = f"{load_prompt('paper_radar')}\n\n## Researcher's Personal Taste & Know-How\n{taste or '(none yet)'}\n\n## New arXiv cs.RO Candidates ({len(cands)})\n{json.dumps(cands, ensure_ascii=False)}\n\n## Existing A-Tier Entries (prune only if clearly weak/superseded)\n{json.dumps(a_tier, ensure_ascii=False)}"
+            knowhow = load_prompt("embodied_knowhow")
+            prompt = f"{load_prompt('paper_radar')}\n\n{knowhow}\n\n## Additional Workspace Notes\n{taste or '(none)'}\n\n## New arXiv cs.RO Candidates ({len(cands)})\n{json.dumps(cands, ensure_ascii=False)}\n\n## Existing A-Tier Entries (prune only if clearly weak/superseded)\n{json.dumps(a_tier, ensure_ascii=False)}"
             parsed = await self._call_cheap_json(cfg, prompt, timeout=45.0)
             by_id = {c["id"]: c for c in cands}
             added, pruned, papers = 0, 0, list(data.get("papers") or [])

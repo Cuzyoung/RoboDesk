@@ -66,8 +66,11 @@ class RoboticsAgent:
         active_block = "\n\n".join(f"### Active Skill: {s.name} ({s.maturity})\n{s.instructions[:1400]}" for s in matched)
         mem = self.memory.read_memory()[:2400]
         base_prompt = load_prompt("robotics_agent", "You are RoboDesk, a deeply technical Embodied AI & Robotics research assistant.")
+        knowhow = load_prompt("embodied_knowhow")
         return (
-            f"{base_prompt}\n\n## Active UI Viewport Context\n```json\n{json.dumps(viewport or {}, ensure_ascii=False)}\n```\n\n"
+            f"{base_prompt}\n\n"
+            + (f"## Built-in Embodied AI Know-How\n{knowhow}\n\n" if knowhow else "")
+            + f"## Active UI Viewport Context\n```json\n{json.dumps(viewport or {}, ensure_ascii=False)}\n```\n\n"
             f"## Durable Research Memory\n{mem}\n\n"
             f"## Available RoboDesk Skills (call `robodesk_list_skills(name=...)` to load any on demand)\n{catalog or 'None'}\n\n"
             f"{active_block}\n"
