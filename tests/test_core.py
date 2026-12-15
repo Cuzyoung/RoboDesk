@@ -41,9 +41,20 @@ def test_full_workbench_api(tmp_path: Path) -> None:
 
     skills = client.get("/api/skills").json()["items"]
     skill_names = {s["name"] for s in skills}
-    builtin = {"robotics-research-core", "trajectory-diagnostics", "paper-dissection", "codebase-dataflow", "research-mindmap", "memory-and-pitfalls", "experiment-analysis", "skill-builder"}
+    builtin = {
+        "robotics-research-core", "trajectory-diagnostics", "paper-dissection", "codebase-dataflow",
+        "research-mindmap", "memory-and-pitfalls", "experiment-analysis", "skill-builder",
+        "embodied-real-world-inference", "embodied-robot-control", "embodied-real2sim",
+        "embodied-vla-and-benchmarks", "embodied-whole-body",
+    }
     assert builtin.issubset(skill_names)
     assert all(s.get("features", {}).get("intents") and s.get("features", {}).get("not_when") for s in skills if s["name"] in builtin)
+
+    # Curated Embodied Paper Radar (REST + MCP + dismiss)
+    radar = client.get("/api/radar", params={"domain": "real2sim"}).json()
+    assert len(radar["items"]) >= 2
+    assert client.post("/mcp", json={"jsonrpc": "2.0", "id": 99, "method": "tools/call", "params": {"name": "robodesk_search_radar", "arguments": {"query": "RTC"}}}).json()["result"].get("isError") is not True
+    assert client.delete(f"/api/radar/{radar['items'][0]['id']}").json()["dismissed"] is True
 
     # Image paste upload & stop endpoint
     tiny_png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+X2dIAAAAASUVORK5CYII="

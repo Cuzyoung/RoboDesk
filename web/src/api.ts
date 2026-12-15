@@ -123,6 +123,9 @@ export const api = {
   clearDemo: () => req<{ removed: number }>("/api/demo", { method: "DELETE" }),
   curatorStatus: () =>
     req<{ is_curating: boolean; at: string; updated: boolean; summary: string; mounted: string[]; mindmap_id: string | null }>("/api/curator/status"),
+  getRadar: (domain = "", q = "") => req<{ last_refreshed_at: string; last_summary: string; is_refreshing: boolean; items: Array<{ id: string; date: string; domain: string; tier: string; title: string; url: string; code?: string; why: string }> }>(`/api/radar?domain=${encodeURIComponent(domain)}&q=${encodeURIComponent(q)}`),
+  refreshRadar: () => req<any>("/api/radar/refresh", { method: "POST" }),
+  dismissRadar: (id: string) => req<{ dismissed: boolean }>(`/api/radar/${encodeURIComponent(id)}`, { method: "DELETE" }),
 
   stopChat: (sessionId: string) => req<{ stopped: boolean }>(`/api/chat/sessions/${sessionId}/stop`, { method: "POST" }),
   uploadChatImage: (data_url: string, filename = "paste.png") => req<{ path: string; name: string }>("/api/chat/upload-image", { method: "POST", body: JSON.stringify({ data_url, filename }) }),

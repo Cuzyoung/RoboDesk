@@ -7,6 +7,7 @@ import json
 import math
 import re
 import time
+import xml.etree.ElementTree as ET
 import zipfile
 from pathlib import Path
 from typing import Any
@@ -77,6 +78,21 @@ STARTER_ENTRIES = [
 ]
 
 
+SEED_RADAR_PAPERS = [
+    {"id": "arxiv:2506.07339", "date": "2025-06-09", "domain": "real_world_inference", "tier": "S", "title": "Real-Time Execution of Action Chunking Flow Policies (RTC)", "url": "https://arxiv.org/abs/2506.07339", "code": "https://github.com/Physical-Intelligence/real-time-chunking-kinetix", "why": "Asynchronous inpainting-guided action chunk continuation eliminates inference pause-and-go on real robots."},
+    {"id": "arxiv:2410.24164", "date": "2024-10-31", "domain": "vla", "tier": "S", "title": "pi0: A Vision-Language-Action Flow Model for General Robot Control", "url": "https://arxiv.org/abs/2410.24164", "code": "https://github.com/Physical-Intelligence/openpi", "why": "Pairs pretrained PaliGemma VLM with a continuous flow-matching action expert for 50Hz dexterous control."},
+    {"id": "arxiv:2504.16054", "date": "2025-04-22", "domain": "vla", "tier": "S", "title": "pi0.5: A Vision-Language-Action Model with Open-World Generalization", "url": "https://arxiv.org/abs/2504.16054", "code": "https://github.com/Physical-Intelligence/openpi", "why": "Co-trains heterogeneous robot and web data for zero-shot generalization in completely unseen homes."},
+    {"id": "arxiv:2502.19645", "date": "2025-02-26", "domain": "vla", "tier": "S", "title": "Fine-Tuning Vision-Language-Action Models: Optimizing Speed and Success (OpenVLA-OFT)", "url": "https://arxiv.org/abs/2502.19645", "code": "https://github.com/moojink/openvla-oft", "why": "Parallel decoding + continuous action chunking yields 25x speedup and huge real-world gains over autoregressive VLA."},
+    {"id": "arxiv:2503.14734", "date": "2025-03-18", "domain": "vla", "tier": "S", "title": "GR00T N1: An Open Foundation Model for Generalist Humanoid Robots", "url": "https://arxiv.org/abs/2503.14734", "code": "https://github.com/NVIDIA/Isaac-GR00T", "why": "Open dual-system humanoid VLA combining VLM System 2 reasoning with fast Diffusion Transformer System 1."},
+    {"id": "arxiv:2402.10329", "date": "2024-02-15", "domain": "control", "tier": "S", "title": "Universal Manipulation Interface (UMI): In-The-Wild Robot Teaching Without In-The-Wild Robots", "url": "https://arxiv.org/abs/2402.10329", "code": "https://github.com/real-stanford/universal_manipulation_interface", "why": "Handheld gripper + SLAM decouples data collection from robot hardware for portable bimanual policies."},
+    {"id": "arxiv:2310.17274", "date": "2023-10-26", "domain": "control", "tier": "S", "title": "cuRobo: Parallelized Collision-Free Robot Motion Generation", "url": "https://arxiv.org/abs/2310.17274", "code": "https://github.com/NVlabs/curobo", "why": "GPU-parallel trajectory optimization and collision-free IK running in milliseconds."},
+    {"id": "arxiv:2502.01143", "date": "2025-02-03", "domain": "wbi", "tier": "S", "title": "ASAP: Aligning Simulation and Real-World Physics for Learning Agile Humanoid Whole-Body Skills", "url": "https://arxiv.org/abs/2502.01143", "code": "https://github.com/LeCAR-Lab/ASAP", "why": "Learns a real-world residual delta-action model to bridge the humanoid dynamics sim-to-real gap."},
+    {"id": "arxiv:2405.05941", "date": "2024-05-09", "domain": "real2sim", "tier": "S", "title": "Evaluating Real-World Robot Manipulation Policies in Simulation (SIMPLER)", "url": "https://arxiv.org/abs/2405.05941", "code": "https://github.com/simpler-env/SimplerEnv", "why": "Calibrated visual and control Real2Sim evaluation strongly correlated with real-robot policy rankings."},
+    {"id": "arxiv:2409.02098", "date": "2024-09-03", "domain": "real2sim", "tier": "S", "title": "SplatSim: Zero-Shot Sim2Real Transfer of RGB Manipulation Policies Using Gaussian Splatting", "url": "https://arxiv.org/abs/2409.02098", "code": "https://github.com/qureshiahmed/SplatSim", "why": "Replaces synthetic sim rendering with 3DGS photorealistic splats for zero-shot RGB policy transfer."},
+    {"id": "arxiv:2506.18088", "date": "2025-06-22", "domain": "benchmark", "tier": "S", "title": "RoboTwin 2.0: A Scalable Data Generator and Benchmark with Strong Domain Randomization", "url": "https://arxiv.org/abs/2506.18088", "code": "https://github.com/RoboTwin-Platform/RoboTwin", "why": "Automated bimanual task data generation and rigorous randomized manipulation evaluation benchmark."},
+]
+
+
 class MemoryService:
     """Manages portable multi-domain robotics priors, explicit recall hits, and idle consolidation."""
 
@@ -88,9 +104,11 @@ class MemoryService:
         self.domains_dir = self.pack_dir / "domains"
         self.entries_file = self.pack_dir / "entries.yaml"
         self.manifest_file = self.pack_dir / "manifest.yaml"
+        self.radar_file = self.paths.meta_dir / "radar" / "papers.yaml"
         self.last_activity_ts = time.time()
         self.is_consolidating = False
         self.is_curating = False
+        self.is_refreshing_radar = False
         self.last_curator_event: dict[str, Any] = {"at": "", "updated": False, "summary": "", "mounted": [], "mindmap_id": None}
         self._ensure_pack()
 
@@ -504,3 +522,93 @@ class MemoryService:
             return {"updated": False, "error": str(exc)}
         finally:
             self.is_curating = False
+
+    # --- Daily Embodied AI Paper Radar (Lightweight, Anti-Fluff) ---
+
+    def _load_radar(self) -> dict[str, Any]:
+        if not self.radar_file.exists():
+            self.radar_file.parent.mkdir(parents=True, exist_ok=True)
+            data = {"last_refreshed_at": "", "last_summary": "Seeded canonical Embodied AI landmarks", "dismissed": [], "seen": [], "papers": list(SEED_RADAR_PAPERS)}
+            self._save_radar(data)
+            return data
+        return yaml.safe_load(self.radar_file.read_text(encoding="utf-8")) or {"papers": [], "dismissed": [], "seen": []}
+
+    def _save_radar(self, data: dict[str, Any]) -> None:
+        self.radar_file.parent.mkdir(parents=True, exist_ok=True)
+        self.radar_file.write_text(yaml.safe_dump(data, sort_keys=False, allow_unicode=True), encoding="utf-8")
+
+    def list_radar(self, domain: str = "", query: str = "") -> dict[str, Any]:
+        data = self._load_radar()
+        papers = list(data.get("papers") or [])
+        if domain and domain != "all":
+            papers = [p for p in papers if p.get("domain") == domain]
+        if query.strip():
+            q = query.strip().lower()
+            papers = [p for p in papers if q in f"{p.get('title','')} {p.get('why','')} {p.get('domain','')}".lower()]
+        papers.sort(key=lambda p: p.get("date", ""), reverse=True)
+        return {"last_refreshed_at": data.get("last_refreshed_at", ""), "last_summary": data.get("last_summary", ""), "is_refreshing": self.is_refreshing_radar, "items": papers}
+
+    def dismiss_radar(self, paper_id: str) -> bool:
+        data = self._load_radar()
+        before = len(data.get("papers") or [])
+        data["papers"] = [p for p in (data.get("papers") or []) if p.get("id") != paper_id]
+        data["dismissed"] = sorted(set(data.get("dismissed") or []) | {paper_id})[-500:]
+        self._save_radar(data)
+        return len(data["papers"]) < before
+
+    async def refresh_radar(self, cfg: AppConfig, max_fetch: int = 30) -> dict[str, Any]:
+        """Fetch latest arXiv cs.RO papers & apply strict DeepSeek Area-Chair anti-fluff filter."""
+        if self.is_refreshing_radar:
+            return {"status": "busy", "added": 0, "pruned": 0}
+        cc = cfg.consolidator
+        if not (cc.enabled and (cc.api_key or "127.0.0.1" in cc.base_url or "localhost" in cc.base_url)):
+            return {"status": "disabled", "summary": "Configure DeepSeek / low-cost API in Settings to enable auto-curation.", "added": 0, "pruned": 0}
+        self.is_refreshing_radar = True
+        try:
+            url = f"https://export.arxiv.org/api/query?search_query=cat:cs.RO&sortBy=submittedDate&sortOrder=descending&max_results={max_fetch}"
+            async with httpx.AsyncClient(timeout=20.0, trust_env=use_proxy_for_url(url), follow_redirects=True) as client:
+                r = await client.get(url, headers={"User-Agent": "RoboDesk/0.1"})
+                r.raise_for_status()
+            ns = {"a": "http://www.w3.org/2005/Atom"}
+            root = ET.fromstring(r.text)
+            data = self._load_radar()
+            existing = {p["id"] for p in (data.get("papers") or [])}
+            skip = existing | set(data.get("dismissed") or []) | set(data.get("seen") or [])
+            cands: list[dict[str, str]] = []
+            for entry in root.findall("a:entry", ns):
+                m_id = re.search(r"(\d{4}\.\d{4,5})", entry.findtext("a:id", "", ns) or "")
+                if not m_id: continue
+                pid = f"arxiv:{m_id.group(1)}"
+                if pid in skip: continue
+                title = re.sub(r"\s+", " ", entry.findtext("a:title", "", ns) or "").strip()
+                abstract = re.sub(r"\s+", " ", entry.findtext("a:summary", "", ns) or "").strip()
+                code_m = re.search(r"https?://(?:github\.com|huggingface\.co)/[^\s\)\],;\"'>]+", abstract)
+                cands.append({"id": pid, "date": (entry.findtext("a:published", "", ns) or "")[:10], "title": title, "url": f"https://arxiv.org/abs/{m_id.group(1)}", "code": code_m.group(0).rstrip(".") if code_m else "", "abstract": abstract[:520]})
+            if not cands:
+                data["last_refreshed_at"] = utc_now()
+                data["last_summary"] = "Checked arXiv cs.RO — no unseen papers."
+                self._save_radar(data)
+                return {"status": "up_to_date", "checked": 0, "added": 0, "pruned": 0, "summary": data["last_summary"]}
+            a_tier = [{"id": p["id"], "domain": p.get("domain"), "title": p.get("title"), "why": p.get("why", "")} for p in (data.get("papers") or []) if p.get("tier") == "A"][:25]
+            prompt = f"{load_prompt('paper_radar')}\n\n## New arXiv cs.RO Candidates ({len(cands)})\n{json.dumps(cands, ensure_ascii=False)}\n\n## Existing A-Tier Entries (prune only if clearly weak/superseded)\n{json.dumps(a_tier, ensure_ascii=False)}"
+            parsed = await self._call_cheap_json(cfg, prompt, timeout=45.0)
+            by_id = {c["id"]: c for c in cands}
+            added, pruned, papers = 0, 0, list(data.get("papers") or [])
+            for item in (parsed.get("keep") or [])[:4]:
+                cid = str(item.get("id") or "")
+                if cid in by_id and cid not in existing:
+                    c = by_id[cid]
+                    papers.insert(0, {"id": cid, "date": c["date"], "domain": str(item.get("domain") or "vla"), "tier": "S" if item.get("tier") == "S" else "A", "title": c["title"], "url": c["url"], "code": c["code"], "why": str(item.get("why") or "")[:180]})
+                    existing.add(cid); added += 1
+            prune_set = set(parsed.get("prune_ids") or [])
+            if prune_set:
+                kept_p = [p for p in papers if p.get("tier") == "S" or p["id"] not in prune_set]
+                pruned, papers = len(papers) - len(kept_p), kept_p
+            data["papers"] = papers[:250]
+            data["seen"] = sorted(set(data.get("seen") or []) | {c["id"] for c in cands})[-600:]
+            data["last_refreshed_at"] = utc_now()
+            data["last_summary"] = str(parsed.get("summary") or f"Screened {len(cands)} arXiv cs.RO papers: kept {added}, pruned {pruned}.")
+            self._save_radar(data)
+            return {"status": "completed", "checked": len(cands), "added": added, "pruned": pruned, "summary": data["last_summary"]}
+        finally:
+            self.is_refreshing_radar = False

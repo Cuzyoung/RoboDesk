@@ -74,10 +74,14 @@ def create_app(workspace_root: Path | str | None = None, seed_demo: bool = True,
                     continue
                 idle_sec = time.time() - memory.last_activity_ts
                 if idle_sec >= max(60, cur.consolidator.idle_minutes * 60):
-                    try:
-                        await memory.run_sleep_consolidation(cur)
-                    except Exception:
-                        pass
+                    try: await memory.run_sleep_consolidation(cur)
+                    except Exception: pass
+                # Auto-refresh Embodied Paper Radar at most once every 24h when cheap API is configured
+                if cur.consolidator.api_key and not memory.is_refreshing_radar:
+                    last_r = memory.list_radar().get("last_refreshed_at") or ""
+                    if not last_r or last_r[:10] < time.strftime("%Y-%m-%d", time.gmtime()):
+                        try: await memory.refresh_radar(cur)
+                        except Exception: pass
 
         task = asyncio.create_task(_idle_loop())
         try:
@@ -484,6 +488,17 @@ def create_app(workspace_root: Path | str | None = None, seed_demo: bool = True,
 
     @app.get("/api/curator/status")
     def curator_status() -> dict[str, Any]: return memory.curator_status()
+
+    @app.get("/api/radar")
+    def get_radar(domain: str = "", q: str = "") -> dict[str, Any]: return memory.list_radar(domain=domain, query=q)
+
+    @app.post("/api/radar/refresh")
+    async def refresh_radar() -> dict[str, Any]:
+        try: return await memory.refresh_radar(cfg_box["cfg"])
+        except Exception as exc: raise HTTPException(status_code=502, detail=str(exc)) from exc
+
+    @app.delete("/api/radar/{paper_id:path}")
+    def dismiss_radar_paper(paper_id: str) -> dict[str, Any]: return {"dismissed": memory.dismiss_radar(paper_id)}
 
     @app.get("/api/skills")
     def list_skills() -> dict[str, Any]:

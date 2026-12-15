@@ -31,6 +31,7 @@ MCP_TOOLS = [
     _t("robodesk_map_repo", "Map a registered robotics repo by role (policy/data/env/config/train_eval) and optional file AST outline.", {"repo_id": {"type": "string"}, "rel_path": {"type": "string"}}, ["repo_id"]),
     _t("robodesk_create_note", "Save a Markdown research note or Markmap mindmap (#/##/-) to the RoboDesk desk.", {"title": {"type": "string"}, "body": {"type": "string"}, "project_id": {"type": "string"}, "tags": {"type": "array", "items": {"type": "string"}}, "open_as_mindmap": {"type": "boolean"}}, ["title", "body"]),
     _t("robodesk_list_skills", "Discover installed RoboDesk domain skills (omit name) or load a specific skill's full SKILL.md.", {"name": {"type": "string"}}, []),
+    _t("robodesk_search_radar", "Search RoboDesk's curated high-signal Embodied AI Paper Radar (titles, arXiv/code links, key breakthroughs).", {"query": {"type": "string"}, "domain": {"type": "string"}}, []),
     _t("robodesk_ui_action", "Navigate or highlight a time window / code line on the active RoboDesk Web UI.", {"action": {"type": "string", "enum": ["navigate", "highlight_time_range", "open_artifact", "jump_to_code"]}, "payload": {"type": "object"}}, ["action", "payload"]),
 ]
 
@@ -110,6 +111,9 @@ class RoboDeskMCPServer:
                     raise ValueError(f"Skill not found: {args['name']}")
                 return {**match.to_public_dict(), "instructions": match.instructions}
             return {"skills": [{"name": s.name, "category": s.category, "maturity": s.maturity, "description": s.description, "source_path": s.source_path} for s in all_s]}
+        if name == "robodesk_search_radar":
+            res = self.memory.list_radar(domain=str(args.get("domain") or ""), query=str(args.get("query") or ""))
+            return {"items": res["items"][:20], "last_refreshed_at": res["last_refreshed_at"]}
         if name == "robodesk_ui_action":
             act = {"action": args["action"], "payload": args.get("payload") or {}}
             self._pending_ui_actions.append(act)
