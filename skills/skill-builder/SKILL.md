@@ -15,6 +15,11 @@ tags:
   - openpi
   - isaac
   - robodojo
+features:
+  intents: [integrate_opensource_repo, generate_skill_package, build_plugin_adapter, assess_maturity_level]
+  artifacts: [github_repo, skill_md, manifest_yaml, smoke_test]
+  signals: [integrate repo into RoboDesk, create a skill, add plugin, L0-L4 maturity, wrap open-source project]
+  not_when: [using an existing repo for normal research, checking local paper files, debugging trajectories]
 ---
 
 # Skill Builder Skill (Open-Source Ecosystem Ingestion)

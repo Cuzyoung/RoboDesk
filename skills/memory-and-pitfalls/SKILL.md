@@ -13,6 +13,11 @@ tags:
   - prior
   - hardware
   - debugging
+features:
+  intents: [recall_past_pitfalls, save_durable_prior, record_verified_fix, check_lab_conventions]
+  artifacts: [memory_pack, pitfall_entry, hardware_convention]
+  signals: [remember this, save prior, recurring bug, past pitfall, hardware quirk, calibration convention]
+  not_when: [one-off file checks, casual questions, inspecting supplementary videos]
 ---
 
 # Memory & Pitfalls Skill

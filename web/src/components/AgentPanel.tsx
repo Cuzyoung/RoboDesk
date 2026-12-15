@@ -106,7 +106,9 @@ function FormattedText({ text }: { text: string }) {
   );
 }
 
-function ActivityRail({ tools, hits, running, onClose }: { tools: string[]; hits: MemoryHit[]; running: boolean; onClose: () => void }) {
+type RoutedSkill = { name: string; reason: string };
+
+function ActivityRail({ tools, hits, skills, running, onClose }: { tools: string[]; hits: MemoryHit[]; skills: RoutedSkill[]; running: boolean; onClose: () => void }) {
   const [expanded, setExpanded] = useState<string | null>(null);
   const [voted, setVoted] = useState<Record<string, number>>({});
   const traceEndRef = useRef<HTMLDivElement | null>(null);
@@ -123,6 +125,19 @@ function ActivityRail({ tools, hits, running, onClose }: { tools: string[]; hits
         <button onClick={onClose} title="Hide activity rail" className="rounded p-1 text-zinc-500 hover:bg-zinc-800 hover:text-zinc-200"><X className="h-3.5 w-3.5" /></button>
       </div>
       <div className="flex-1 space-y-4 overflow-y-auto p-3 text-xs">
+        {skills.length > 0 && (
+          <div>
+            <div className="mb-1.5 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-sky-300/90"><Bot className="h-3.5 w-3.5" /> Routed Skills ({skills.length})</div>
+            <div className="space-y-1.5">
+              {skills.map((s) => (
+                <div key={s.name} className="rounded-lg border border-sky-500/25 bg-sky-500/5 px-2.5 py-1.5">
+                  <div className="mono font-medium text-sky-200">{s.name}</div>
+                  {s.reason && <div className="mt-0.5 text-[11px] text-zinc-400">{s.reason}</div>}
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
         {hits.length > 0 && (
           <div>
             <div className="mb-1.5 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-amber-300/90"><Brain className="h-3.5 w-3.5" /> Matched Priors ({hits.length})</div>
@@ -214,6 +229,8 @@ export function AgentPanel({
   const [liveText, setLiveText] = useState("");
   const [liveTools, setLiveTools] = useState<string[]>([]);
   const [liveHits, setLiveHits] = useState<MemoryHit[]>([]);
+  const [liveSkills, setLiveSkills] = useState<RoutedSkill[]>([]);
+  const [turnSkills, setTurnSkills] = useState<Record<string, RoutedSkill[]>>({});
   const [railOpen, setRailOpen] = useState(false);
   const [railDismissed, setRailDismissed] = useState(false);
   const [inspectedId, setInspectedId] = useState<string | null>(null);
@@ -315,6 +332,7 @@ export function AgentPanel({
     setLiveText("");
     setLiveTools([]);
     setLiveHits([]);
+    setLiveSkills([]);
     setInspectedId(null);
 
     setMessages((prev) => [
@@ -333,6 +351,8 @@ export function AgentPanel({
       await api.streamChat(sessionId, prompt, viewport, (ev) => {
         if (ev.type === "session" && ev.session_id && ev.session_id !== sessionId) {
           onSessionChange(ev.session_id);
+        } else if (ev.type === "routed_skills" && ev.skills) {
+          setLiveSkills(ev.skills);
         } else if (ev.type === "memory_hits" && ev.hits) {
           setLiveHits(ev.hits);
         } else if (ev.type === "delta") {
@@ -343,9 +363,8 @@ export function AgentPanel({
           onUIAction(ev.ui_action);
         } else if (ev.type === "done" && ev.message) {
           setMessages((prev) => [...prev, ev.message]);
-          setLiveText("");
-          setLiveTools([]);
-          setLiveHits([]);
+          if (ev.routed_skills?.length) setTurnSkills((m) => ({ ...m, [ev.message.id]: ev.routed_skills }));
+          setLiveText(""); setLiveTools([]); setLiveHits([]); setLiveSkills([]);
           onRefreshAll();
         }
       });
@@ -376,14 +395,15 @@ export function AgentPanel({
 
   const isFull = mode === "full";
   useEffect(() => {
-    if (isFull && !railDismissed && (liveTools.length > 0 || liveHits.length > 0)) setRailOpen(true);
-  }, [isFull, railDismissed, liveTools.length, liveHits.length]);
+    if (isFull && !railDismissed && (liveTools.length > 0 || liveHits.length > 0 || liveSkills.length > 0)) setRailOpen(true);
+  }, [isFull, railDismissed, liveTools.length, liveHits.length, liveSkills.length]);
 
   const inspectedMsg = inspectedId ? messages.find((m) => m.id === inspectedId) : null;
-  const fallbackMsg = [...messages].reverse().find((m) => m.role === "assistant" && ((m.tool_calls?.length || 0) > 0 || (m.memory_hits?.length || 0) > 0));
+  const fallbackMsg = [...messages].reverse().find((m) => m.role === "assistant" && ((m.tool_calls?.length || 0) > 0 || (m.memory_hits?.length || 0) > 0 || (turnSkills[m.id]?.length || 0) > 0));
   const railTools = inspectedMsg ? (inspectedMsg.tool_calls || []).map((t) => t.name) : streaming ? liveTools : (fallbackMsg?.tool_calls || []).map((t) => t.name);
   const railHits = inspectedMsg ? (inspectedMsg.memory_hits || []) : streaming ? liveHits : (fallbackMsg?.memory_hits || []);
-  const railCount = railTools.length + railHits.length;
+  const railSkills = inspectedMsg ? (turnSkills[inspectedMsg.id] || []) : streaming ? liveSkills : (fallbackMsg ? turnSkills[fallbackMsg.id] || [] : []);
+  const railCount = railTools.length + railHits.length + railSkills.length;
   const inspectTurn = (msgId: string | null) => { setInspectedId(msgId); setRailOpen(true); setRailDismissed(false); };
 
   return (
@@ -606,7 +626,7 @@ export function AgentPanel({
         </div>
       </div>
         </div>
-        {railOpen && <ActivityRail tools={railTools} hits={railHits} running={streaming && !inspectedId} onClose={() => { setRailOpen(false); setRailDismissed(true); }} />}
+        {railOpen && <ActivityRail tools={railTools} hits={railHits} skills={railSkills} running={streaming && !inspectedId} onClose={() => { setRailOpen(false); setRailDismissed(true); }} />}
       </div>
     </section>
   );

@@ -4,6 +4,11 @@ description: Core embodied AI conventions for dataset semantics, trajectory fail
 category: core
 maturity: L4
 tags: [robotics, vla, manipulation, real2sim]
+features:
+  intents: [check_physical_semantics, verify_control_frame, audit_action_space]
+  artifacts: [robot_controller, teleop_policy, embodied_system]
+  signals: [action space, coordinate frame, quaternion, gripper polarity, control frequency, sim-to-real]
+  not_when: [listing or checking paper supplementary files, general filesystem lookup, casual greetings]
 ---
 
 # Robotics Research Core Skill

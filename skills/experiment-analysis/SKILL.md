@@ -13,6 +13,11 @@ tags:
   - benchmark
   - statistics
   - ablation
+features:
+  intents: [compare_experiment_runs, compute_success_rate_ci, analyze_inference_latency, build_ablation_table]
+  artifacts: [eval_logs, benchmark_json, checkpoint_results, experiment_table]
+  signals: [success rate, Wilson CI, p95 latency, p99 latency, ablation table, checkpoint comparison]
+  not_when: [checking raw video file names, inspecting dataset file schemas without eval metrics, paper reading]
 ---
 
 # Robotics Experiment Analysis Skill

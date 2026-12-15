@@ -14,6 +14,11 @@ tags:
   - dataflow
   - ast
   - debugging
+features:
+  intents: [trace_robotics_dataflow, map_repository_architecture, audit_tensor_shapes, debug_control_loop]
+  artifacts: [python_repo, policy_code, training_script, inference_server, config_yaml]
+  signals: [observation to action, action head, encoder, policy forward, dataloader, control loop, normalization]
+  not_when: [reading papers or supplementary media, brainstorming ideas, checking dataset videos without code]
 ---
 
 # Robotics Codebase Dataflow Skill

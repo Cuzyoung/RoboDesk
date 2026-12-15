@@ -14,6 +14,11 @@ tags:
   - lerobot
   - hdf5
   - quality-audit
+features:
+  intents: [inspect_dataset_schema, audit_trajectory_quality, diagnose_rollout_failures, mount_dataset]
+  artifacts: [hdf5, lerobot_dataset, npz, csv_trajectory, rosbag, teleop_episodes]
+  signals: [timestamp drop, frozen frame, velocity spike, gripper closure, episode quality, rollout failure]
+  not_when: [checking LaTeX or paper supplementary movies, inspecting figures or manuscripts, pure code reading]
 ---
 
 # Trajectory Diagnostics Skill

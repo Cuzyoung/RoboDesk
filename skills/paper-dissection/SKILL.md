@@ -13,6 +13,11 @@ tags:
   - literature
   - review
   - hypothesis
+features:
+  intents: [dissect_research_paper, extract_paper_card, compare_baselines, audit_paper_limitations]
+  artifacts: [pdf_paper, arxiv_paper, paper_markdown, literature_review]
+  signals: [backbone, action horizon, training recipe, real-world eval, ablation, related work, 12-dimension card]
+  not_when: [checking local supplementary movie filenames or file inventory, running shell file checks, editing code]
 ---
 
 # Paper Dissection Skill

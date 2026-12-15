@@ -269,6 +269,51 @@ class MemoryService:
             self._save_entries(entries)
         return hits
 
+    async def route_features(
+        self, cfg: AppConfig, query: str, viewport: dict[str, Any], skill_catalog: list[dict[str, Any]]
+    ) -> tuple[list[dict[str, str]], list[dict[str, Any]]] | None:
+        """Joint DeepSeek Feature Router: matches Skills (intents/artifacts/not_when) & Priors; returns None on fallback."""
+        cc = cfg.consolidator
+        if not (cc.enabled and cc.api_key and query.strip()):
+            return None
+        entries = self.list_entries(include_deprecated=True)
+        active = [e for e in entries if e.get("status", "active") == "active"]
+        prior_cards = [{"id": e["id"], "domain": e["domain"], "title": e["title"], "triggers": (e.get("triggers") or [])[:6], "content": e.get("content", "")[:140]} for e in active[:24]]
+        prompt = (
+            f"{load_prompt('feature_router', 'Select matching skills and priors as JSON.')}\n\n"
+            f"Active View: {(viewport or {}).get('view', 'chat')}\nUser Message: {query.strip()[:600]}\n\n"
+            f"Skill Feature Profiles:\n{json.dumps(skill_catalog, ensure_ascii=False)}\n\n"
+            f"Candidate Memory Priors:\n{json.dumps(prior_cards, ensure_ascii=False)}"
+        )
+        try:
+            data = await self._call_cheap_json(cfg, prompt, timeout=4.0)
+        except Exception:
+            return None
+        if not isinstance(data, dict):
+            return None
+        valid_skills = {s["name"] for s in skill_catalog}
+        r_skills = [
+            {"name": str(s.get("name")), "reason": str(s.get("reason") or "Feature match")[:80]}
+            for s in (data.get("skills") or []) if isinstance(s, dict) and s.get("name") in valid_skills
+        ][:2]
+        by_id = {e["id"]: e for e in active}
+        hits: list[dict[str, Any]] = []
+        now = utc_now()
+        for p in (data.get("priors") or [])[:3]:
+            if isinstance(p, dict) and p.get("id") in by_id:
+                e = by_id[p["id"]]
+                e["hit_count"] = int(e.get("hit_count", 0)) + 1
+                e["last_hit_at"] = now
+                reason = str(p.get("reason") or "DeepSeek feature match")[:80]
+                hits.append({
+                    "id": e["id"], "domain": e["domain"], "title": e["title"], "content": e["content"],
+                    "fix": e.get("fix", ""), "hit_count": e["hit_count"], "feedback": e.get("feedback", 0),
+                    "matched_terms": [reason], "score": 10.0,
+                })
+        if hits:
+            self._save_entries(entries)
+        return r_skills, hits
+
     async def run_sleep_consolidation(self, cfg: AppConfig) -> dict[str, Any]:
         """Idle/on-demand Dream Consolidation: summarize unconsolidated chats via cheap API (e.g. DeepSeek)."""
         if self.is_consolidating:

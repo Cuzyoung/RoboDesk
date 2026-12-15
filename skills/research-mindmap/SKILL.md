@@ -13,6 +13,11 @@ tags:
   - idea
   - roadmap
   - note
+features:
+  intents: [generate_mindmap, structure_brainstorming, organize_research_roadmap, synthesize_hypotheses]
+  artifacts: [mindmap_markdown, research_note, hypothesis_tree]
+  signals: [mind map, brainstorm, research roadmap, structure ideas, organize thoughts]
+  not_when: [quick factual lookups, file listing, running a specific dataset audit or code bug fix]
 ---
 
 # Research Mind Map Skill

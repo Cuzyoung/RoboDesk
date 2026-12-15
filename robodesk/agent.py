@@ -47,34 +47,14 @@ TOOL_SCHEMAS = [
 class RoboticsAgent:
     """Context-aware robotics research assistant with tool execution and SSE streaming."""
 
-    def __init__(
-        self,
-        paths: WorkspacePaths,
-        db: Database,
-        adapters: DataAdapterRegistry,
-        skills: SkillRegistry,
-        runner: ExecutionRunner,
-        memory: MemoryService,
-        workflows: WorkflowEngine,
-        get_config: Any,
-        workspace: Any = None,
-        mcp_server: Any = None,
-    ) -> None:
-        self.paths = paths
-        self.db = db
-        self.adapters = adapters
-        self.skills = skills
-        self.runner = runner
-        self.memory = memory
-        self.workflows = workflows
-        self.get_config = get_config
-        self.workspace = workspace
-        self.mcp_server = mcp_server
+    def __init__(self, paths: WorkspacePaths, db: Database, adapters: DataAdapterRegistry, skills: SkillRegistry, runner: ExecutionRunner, memory: MemoryService, workflows: WorkflowEngine, get_config: Any, workspace: Any = None, mcp_server: Any = None) -> None:
+        self.paths, self.db, self.adapters, self.skills, self.runner = paths, db, adapters, skills, runner
+        self.memory, self.workflows, self.get_config, self.workspace, self.mcp_server = memory, workflows, get_config, workspace, mcp_server
 
-    def assemble_system_prompt(self, query: str, viewport: dict[str, Any], cfg: AppConfig) -> str:
+    def assemble_system_prompt(self, query: str, viewport: dict[str, Any], cfg: AppConfig, active_skills: list[Any] | None = None) -> str:
         all_skills = self.skills.list_skills()
         catalog = "\n".join(f"- `{s.name}` ({s.maturity}, {s.category}): {s.description}" for s in all_skills)
-        matched = self.skills.match_skills(query, cfg.research_directions)[:2]
+        matched = self.skills.match_skills(query, cfg.research_directions)[:2] if active_skills is None else active_skills[:2]
         active_block = "\n\n".join(f"### Active Skill: {s.name} ({s.maturity})\n{s.instructions[:1400]}" for s in matched)
         mem = self.memory.read_memory()[:2400]
         base_prompt = load_prompt("robotics_agent", "You are RoboDesk, a deeply technical Embodied AI & Robotics research assistant.")
@@ -85,38 +65,21 @@ class RoboticsAgent:
             f"{active_block}\n"
         )
 
-    def execute_tool(
-        self, name: str, args: dict[str, Any], ui_actions: list[dict[str, Any]]
-    ) -> dict[str, Any]:
+    def execute_tool(self, name: str, args: dict[str, Any], ui_actions: list[dict[str, Any]]) -> dict[str, Any]:
         if name == "search_workspace":
             hits = self.db.search_assets(args.get("query", ""), kind=args.get("kind"), limit=10)
-            return {
-                "hits": [
-                    {"id": a["id"], "kind": a["kind"], "title": a["title"], "summary": a["summary"]}
-                    for a in hits
-                ]
-            }
+            return {"hits": [{"id": a["id"], "kind": a["kind"], "title": a["title"], "summary": a["summary"]} for a in hits]}
 
         if name == "inspect_dataset":
             ds = self.db.get_asset(args["dataset_id"])
-            if not ds:
-                return {"error": "Dataset not found"}
+            if not ds: return {"error": "Dataset not found"}
             path = resolve_local_uri(ds["uri"])
-            if not path or not path.exists():
-                return {"error": f"Dataset path unavailable: {ds['uri']}"}
+            if not path or not path.exists(): return {"error": f"Dataset path unavailable: {ds['uri']}"}
             adapter = self.adapters.resolve(path)
-            if not adapter:
-                return {"error": "No adapter matched dataset"}
-            info = adapter.inspect(path)
-            card = load_dataset_card(self.paths.cards_dir, ds["id"], path)
-            out: dict[str, Any] = {
-                "dataset": {"id": ds["id"], "title": ds["title"], "path": str(path)},
-                "inspect": info,
-                "card": card,
-                "episodes": adapter.list_episodes(path, limit=25),
-            }
-            if args.get("episode_id"):
-                out["episode_signals"] = adapter.get_signals(path, args["episode_id"], max_points=60)
+            if not adapter: return {"error": "No adapter matched dataset"}
+            info, card = adapter.inspect(path), load_dataset_card(self.paths.cards_dir, ds["id"], path)
+            out: dict[str, Any] = {"dataset": {"id": ds["id"], "title": ds["title"], "path": str(path)}, "inspect": info, "card": card, "episodes": adapter.list_episodes(path, limit=25)}
+            if args.get("episode_id"): out["episode_signals"] = adapter.get_signals(path, args["episode_id"], max_points=60)
             return out
 
         if name == "run_python_analysis":
@@ -156,50 +119,25 @@ class RoboticsAgent:
 
         if name == "read_repo_file":
             repo = self.db.get_asset(args["repo_id"])
-            if not repo:
-                return {"error": "Repo not found"}
-            p = resolve_local_uri(repo["uri"])
-            if not p:
-                return {"error": "Repo path invalid"}
-            return read_repo_file(
-                p, args["rel_path"], int(args.get("start_line", 1)), int(args.get("end_line", 180))
-            )
+            p = resolve_local_uri(repo["uri"]) if repo else None
+            if not p: return {"error": "Repo not found or path invalid"}
+            return read_repo_file(p, args["rel_path"], int(args.get("start_line", 1)), int(args.get("end_line", 180)))
 
         if name == "search_repo":
             repo = self.db.get_asset(args["repo_id"])
-            if not repo:
-                return {"error": "Repo not found"}
-            p = resolve_local_uri(repo["uri"])
-            if not p:
-                return {"error": "Repo path invalid"}
-            return {"matches": search_repo(p, args["query"], limit=25)}
+            p = resolve_local_uri(repo["uri"]) if repo else None
+            return {"matches": search_repo(p, args["query"], limit=25)} if p else {"error": "Repo not found or path invalid"}
 
         if name == "read_paper_pages":
             paper = self.db.get_asset(args["paper_id"])
-            if not paper:
-                return {"error": "Paper not found"}
+            if not paper: return {"error": "Paper not found"}
             p = resolve_local_uri(paper["uri"])
-            pages = (
-                extract_pdf_pages(p, self.paths.cache_dir / "papers" / f"{paper['id']}.json")
-                if p and p.exists()
-                else [{"page": 1, "text": paper.get("body", "")}]
-            )
-            s = max(1, int(args.get("start_page", 1)))
-            e = max(s, int(args.get("end_page", s + 2)))
-            return {
-                "title": paper["title"],
-                "card": (paper.get("meta") or {}).get("card", {}),
-                "pages": [pg for pg in pages if s <= pg["page"] <= e],
-            }
+            pages = extract_pdf_pages(p, self.paths.cache_dir / "papers" / f"{paper['id']}.json") if p and p.exists() else [{"page": 1, "text": paper.get("body", "")}]
+            s, e = max(1, int(args.get("start_page", 1))), max(1, int(args.get("end_page", int(args.get("start_page", 1)) + 2)))
+            return {"title": paper["title"], "card": (paper.get("meta") or {}).get("card", {}), "pages": [pg for pg in pages if s <= pg["page"] <= e]}
 
         if name == "create_note":
-            note = self.db.create_asset(
-                "note",
-                args["title"],
-                summary=args["body"][:160],
-                tags=args.get("tags") or ["idea"],
-                body=args["body"],
-            )
+            note = self.db.create_asset("note", args["title"], summary=args["body"][:160], tags=args.get("tags") or ["idea"], body=args["body"])
             self.memory.sync_note_file_and_links(note)
             return {"note_id": note["id"], "title": note["title"]}
 
@@ -207,12 +145,12 @@ class RoboticsAgent:
             act = {"action": args["action"], "payload": args.get("payload") or {}}
             ui_actions.append(act)
             return {"dispatched": act}
-
         return {"error": f"Unknown tool: {name}"}
 
-    def _cli_context(self, cfg: AppConfig, session_id: str, user_message: str, viewport: dict[str, Any], memory_hits: list[dict[str, Any]]) -> tuple[dict[str, Any], Path, str | None, str, str]:
+    def _cli_context(self, cfg: AppConfig, session_id: str, user_message: str, viewport: dict[str, Any], memory_hits: list[dict[str, Any]], active_skills: list[Any] | None = None) -> tuple[dict[str, Any], Path, str | None, str, str, str]:
         sess = self.db.get_session(session_id) or {}
         hits_block = "\n".join(f"- [{h['domain']}] {h['title']}: {h['content']}" + (f" (Verified fix: {h['fix']})" if h.get("fix") else "") for h in memory_hits)
+        skill_block = "\n\n".join(f"[Active Skill: {s.name}]\n{s.instructions[:1200]}" for s in (active_skills or [])[:2])
         proj_cwd = Path.home()
         proj_id = viewport.get("projectId") or sess.get("project_id")
         if proj_id:
@@ -224,24 +162,24 @@ class RoboticsAgent:
         asset_lines = "\n".join(f"- [{a['kind']}] {a['title']} (id={a['id']}, uri={a.get('uri') or 'n/a'})" for a in assets)
         agents_md = (proj_cwd / "AGENTS.md").read_text(encoding="utf-8", errors="replace")[:2000] if (proj_cwd / "AGENTS.md").is_file() and not is_within_framework(proj_cwd) else ""
         preamble = (
-            f"{self.assemble_system_prompt(user_message, viewport, cfg)}\n"
+            f"{self.assemble_system_prompt(user_message, viewport, cfg, active_skills=active_skills)}\n"
             f"## Recalled Personal Robotics Priors (Matched This Turn)\n{hits_block or '(none)'}\n\n"
             f"## Active Project Working Directory\n{proj_cwd} (project_id={proj_id or 'none'})\n\n"
             + (f"## Project AGENTS.md\n{agents_md}\n\n" if agents_md else "")
             + f"## Registered RoboDesk Assets\n{asset_lines or '(none yet)'}\n\n## User Message\n{user_message}"
         )
-        return sess, proj_cwd, proj_id, hits_block, preamble
+        return sess, proj_cwd, proj_id, hits_block, skill_block, preamble
 
     async def _run_codex_cli(
         self, cfg: AppConfig, session_id: str, user_message: str, viewport: dict[str, Any],
-        memory_hits: list[dict[str, Any]], tool_calls_log: list[dict[str, Any]], ui_actions: list[dict[str, Any]],
+        memory_hits: list[dict[str, Any]], active_skills: list[Any], tool_calls_log: list[dict[str, Any]], ui_actions: list[dict[str, Any]],
     ) -> AsyncIterator[dict[str, Any]]:
         """Stream a real multi-turn research turn through Codex CLI with effort, native MCP & safety."""
         codex_bin = shutil.which("codex")
         if not codex_bin:
             yield {"type": "delta", "text": "`codex` CLI was not found on PATH. Install Codex CLI or switch model providers in Settings."}
             return
-        sess, proj_cwd, _, hits_block, preamble = self._cli_context(cfg, session_id, user_message, viewport, memory_hits)
+        sess, proj_cwd, _, hits_block, skill_block, preamble = self._cli_context(cfg, session_id, user_message, viewport, memory_hits, active_skills)
         raw_tid = sess.get("external_thread_id") or ""
         thread_id = raw_tid[6:] if raw_tid.startswith("codex:") else ("" if raw_tid.startswith("claude:") else raw_tid)
         sandbox_mode = "read-only" if is_within_framework(proj_cwd) else (cfg.model.codex_sandbox or "read-only")
@@ -253,7 +191,7 @@ class RoboticsAgent:
             cmd = [codex_bin, "exec", "--json", "--skip-git-repo-check", "-s", sandbox_mode, "-C", str(proj_cwd), *extra_flags, "-"]
             prompt_payload = preamble
         else:
-            hit_hdr = f"\n[Recalled Priors]\n{hits_block}\n" if hits_block else ""
+            hit_hdr = (f"\n[Recalled Priors]\n{hits_block}\n" if hits_block else "") + (f"\n{skill_block}\n" if skill_block else "")
             prompt_payload = f"[RoboDesk Viewport: {json.dumps(viewport or {}, ensure_ascii=False)}]{hit_hdr}\n{user_message}"
             cmd = [codex_bin, "exec", "resume", "--json", "--skip-git-repo-check", *extra_flags, thread_id, "-"]
 
@@ -324,28 +262,25 @@ class RoboticsAgent:
 
     async def _run_claude_cli(
         self, cfg: AppConfig, session_id: str, user_message: str, viewport: dict[str, Any],
-        memory_hits: list[dict[str, Any]], tool_calls_log: list[dict[str, Any]], ui_actions: list[dict[str, Any]],
+        memory_hits: list[dict[str, Any]], active_skills: list[Any], tool_calls_log: list[dict[str, Any]], ui_actions: list[dict[str, Any]],
     ) -> AsyncIterator[dict[str, Any]]:
         """Stream a multi-turn research turn through local Claude Code CLI with effort & MCP."""
         claude_bin = shutil.which("claude")
         if not claude_bin:
             yield {"type": "delta", "text": "`claude` CLI was not found on PATH. Install Claude Code or switch CLI in the composer bar."}
             return
-        sess, proj_cwd, _, hits_block, preamble = self._cli_context(cfg, session_id, user_message, viewport, memory_hits)
+        sess, proj_cwd, _, hits_block, skill_block, preamble = self._cli_context(cfg, session_id, user_message, viewport, memory_hits, active_skills)
         raw_tid = sess.get("external_thread_id") or ""
         claude_sid = raw_tid[7:] if raw_tid.startswith("claude:") else ""
         perm = "plan" if (is_within_framework(proj_cwd) or cfg.model.codex_sandbox == "read-only") else "acceptEdits"
         cmd = [claude_bin, "-p", "--verbose", "--output-format", "stream-json", "--permission-mode", perm]
-        if cfg.model.model:
-            cmd.extend(["--model", cfg.model.model])
-        if cfg.model.reasoning_effort:
-            cmd.extend(["--effort", cfg.model.reasoning_effort])
+        if cfg.model.model: cmd.extend(["--model", cfg.model.model])
+        if cfg.model.reasoning_effort: cmd.extend(["--effort", cfg.model.reasoning_effort])
         mcp_url = os.environ.get("ROBODOSK_MCP_URL", "")
-        if mcp_url:
-            cmd.extend(["--mcp-config", json.dumps({"mcpServers": {"robodesk": {"type": "http", "url": mcp_url}}})])
+        if mcp_url: cmd.extend(["--mcp-config", json.dumps({"mcpServers": {"robodesk": {"type": "http", "url": mcp_url}}})])
         if claude_sid:
             cmd.extend(["--resume", claude_sid])
-            hit_hdr = f"\n[Recalled Priors]\n{hits_block}\n" if hits_block else ""
+            hit_hdr = (f"\n[Recalled Priors]\n{hits_block}\n" if hits_block else "") + (f"\n{skill_block}\n" if skill_block else "")
             prompt_payload = f"[RoboDesk Viewport: {json.dumps(viewport or {}, ensure_ascii=False)}]{hit_hdr}\n{user_message}"
         else:
             prompt_payload = preamble
@@ -402,7 +337,16 @@ class RoboticsAgent:
             self.db.set_session_thread(session_id, sess.get("external_thread_id") or "", title=user_message.strip()[:40])
         history = self.db.list_messages(session_id, limit=24)
 
-        memory_hits = self.memory.recall(user_message, viewport, top_k=4)
+        routed = await self.memory.route_features(cfg, user_message, viewport, self.skills.feature_catalog())
+        if routed is not None:
+            routed_skills_meta, memory_hits = routed
+            active_skills = [s for m in routed_skills_meta if (s := self.skills.get_skill(m["name"]))]
+        else:
+            active_skills = self.skills.match_skills(user_message, cfg.research_directions)
+            routed_skills_meta = [{"name": s.name, "reason": "Feature match"} for s in active_skills]
+            memory_hits = self.memory.recall(user_message, viewport, top_k=4)
+        if routed_skills_meta:
+            yield {"type": "routed_skills", "skills": routed_skills_meta}
         if memory_hits:
             yield {"type": "memory_hits", "hits": memory_hits}
 
@@ -411,49 +355,33 @@ class RoboticsAgent:
         chunks: list[str] = []
 
         if cfg.model.provider == "codex_cli":
-            async for ev in self._run_codex_cli(cfg, session_id, user_message, viewport, memory_hits, tool_calls_log, ui_actions):
+            async for ev in self._run_codex_cli(cfg, session_id, user_message, viewport, memory_hits, active_skills, tool_calls_log, ui_actions):
                 if ev["type"] == "delta": chunks.append(ev["text"])
                 yield ev
         elif cfg.model.provider == "claude_cli":
-            async for ev in self._run_claude_cli(cfg, session_id, user_message, viewport, memory_hits, tool_calls_log, ui_actions):
+            async for ev in self._run_claude_cli(cfg, session_id, user_message, viewport, memory_hits, active_skills, tool_calls_log, ui_actions):
                 if ev["type"] == "delta": chunks.append(ev["text"])
                 yield ev
-        elif cfg.model.provider != "local_heuristic" and (
-            cfg.model.provider == "ollama" or bool(cfg.model.api_key)
-        ):
+        elif cfg.model.provider != "local_heuristic" and (cfg.model.provider == "ollama" or bool(cfg.model.api_key)):
             try:
-                async for ev in self._run_llm_provider(
-                    cfg, history, user_message, viewport, tool_calls_log, ui_actions
-                ):
-                    if ev["type"] == "delta":
-                        chunks.append(ev["text"])
+                async for ev in self._run_llm_provider(cfg, history, user_message, viewport, active_skills, tool_calls_log, ui_actions):
+                    if ev["type"] == "delta": chunks.append(ev["text"])
                     yield ev
             except Exception as exc:
                 err_msg = f"\n\n> Provider error (`{cfg.model.provider}`): `{exc}`. Check Settings -> Model Provider."
                 chunks.append(err_msg)
                 yield {"type": "delta", "text": err_msg}
         else:
-            async for ev in self._run_local_assistant(
-                user_message, viewport, tool_calls_log, ui_actions
-            ):
-                if ev["type"] == "delta":
-                    chunks.append(ev["text"])
+            async for ev in self._run_local_assistant(user_message, viewport, tool_calls_log, ui_actions):
+                if ev["type"] == "delta": chunks.append(ev["text"])
                 yield ev
 
         full_text = "".join(chunks).strip() or "Done."
-        saved = self.db.append_message(
-            session_id,
-            "assistant",
-            full_text,
-            viewport=viewport,
-            tool_calls=tool_calls_log,
-            ui_actions=ui_actions,
-            memory_hits=memory_hits,
-        )
+        saved = self.db.append_message(session_id, "assistant", full_text, viewport=viewport, tool_calls=tool_calls_log, ui_actions=ui_actions, memory_hits=memory_hits)
         sess_info = self.db.get_session(session_id) or {}
         proj_id = sess_info.get("project_id") or viewport.get("projectId")
         asyncio.create_task(self.memory.curate_after_turn(cfg, proj_id, user_message, full_text))
-        yield {"type": "done", "message": saved, "ui_actions": ui_actions, "memory_hits": memory_hits}
+        yield {"type": "done", "message": saved, "ui_actions": ui_actions, "memory_hits": memory_hits, "routed_skills": routed_skills_meta}
 
     async def _run_local_assistant(
         self, prompt: str, viewport: dict[str, Any], tool_calls_log: list[dict[str, Any]], ui_actions: list[dict[str, Any]]
@@ -540,10 +468,10 @@ class RoboticsAgent:
 
     async def _run_llm_provider(
         self, cfg: AppConfig, history: list[dict[str, Any]], user_message: str,
-        viewport: dict[str, Any], tool_calls_log: list[dict[str, Any]], ui_actions: list[dict[str, Any]]
+        viewport: dict[str, Any], active_skills: list[Any], tool_calls_log: list[dict[str, Any]], ui_actions: list[dict[str, Any]]
     ) -> AsyncIterator[dict[str, Any]]:
         """Unified OpenAI-compatible / Ollama / Anthropic / Gemini streaming & tool loop."""
-        system_prompt = self.assemble_system_prompt(user_message, viewport, cfg)
+        system_prompt = self.assemble_system_prompt(user_message, viewport, cfg, active_skills=active_skills)
         messages: list[dict[str, Any]] = [{"role": "system", "content": system_prompt}, *({"role": m["role"], "content": m["content"]} for m in history[-14:])]
 
         if cfg.model.provider == "anthropic":

@@ -49,10 +49,10 @@ class DataAdapterRegistry:
 class SkillSpec:
     name: str; category: str = "general"; maturity: str = "L1"; description: str = ""
     capabilities: list[str] = field(default_factory=list); tags: list[str] = field(default_factory=list)
-    source_path: str = ""; instructions: str = ""
+    features: dict[str, list[str]] = field(default_factory=dict); source_path: str = ""; instructions: str = ""
 
     def to_public_dict(self) -> dict[str, Any]:
-        return {"name": self.name, "category": self.category, "maturity": self.maturity, "description": self.description, "capabilities": self.capabilities, "tags": self.tags, "source_path": self.source_path, "instructions_preview": self.instructions[:400]}
+        return {"name": self.name, "category": self.category, "maturity": self.maturity, "description": self.description, "capabilities": self.capabilities, "tags": self.tags, "features": self.features, "source_path": self.source_path, "instructions_preview": self.instructions[:400]}
 
 
 MAX_SKILL_CHARS = 2000
@@ -97,36 +97,36 @@ class SkillRegistry:
                         manifest = {}
                 meta = {**manifest, **fm}
                 name = str(meta.get("name") or folder.name)
+                raw_f = meta.get("features") if isinstance(meta.get("features"), dict) else {}
+                feats = {k: [str(x) for x in (raw_f.get(k) or [])] for k in ("intents", "artifacts", "signals", "not_when") if raw_f.get(k)}
                 found[name] = SkillSpec(
-                    name=name,
-                    category=str(meta.get("category") or "general"),
+                    name=name, category=str(meta.get("category") or "general"),
                     maturity=str((meta.get("validation") or {}).get("level") or meta.get("maturity") or "L1"),
-                    description=str(meta.get("description") or ""),
-                    capabilities=list(meta.get("capabilities") or []),
-                    tags=list(meta.get("tags") or []),
-                    source_path=str(folder),
-                    instructions=body[:MAX_SKILL_CHARS],
+                    description=str(meta.get("description") or ""), capabilities=list(meta.get("capabilities") or []),
+                    tags=list(meta.get("tags") or []), features=feats, source_path=str(folder), instructions=body[:MAX_SKILL_CHARS],
                 )
         self._skills = found
 
     def list_skills(self) -> list[SkillSpec]:
         return list(self._skills.values())
 
+    def get_skill(self, name: str) -> SkillSpec | None:
+        return self._skills.get(name)
+
+    def feature_catalog(self) -> list[dict[str, Any]]:
+        return [{"name": s.name, "description": s.description[:140], **s.features} for s in self._skills.values()]
+
     def match_skills(self, query: str, directions: list[str] | None = None) -> list[SkillSpec]:
-        q_tokens = {t.lower() for t in query.split() if len(t) > 1}
-        dir_tokens = {d.lower() for d in (directions or [])}
+        q_tokens = {t.lower() for t in query.split() if len(t) > 2}
         scored: list[tuple[int, SkillSpec]] = []
         for skill in self._skills.values():
-            hay = " ".join(
-                [skill.name, skill.category, skill.description, *skill.capabilities, *skill.tags]
-            ).lower()
-            score = 1 if skill.category == "core" else 0
-            score += sum(2 for t in q_tokens if t in hay)
-            score += sum(1 for t in dir_tokens if t in hay)
-            if score > 0:
+            f = skill.features
+            hay = " ".join([skill.name, *skill.capabilities, *f.get("intents", []), *f.get("signals", []), *f.get("artifacts", [])]).lower()
+            score = sum(2 for t in q_tokens if t in hay)
+            if score >= 2:
                 scored.append((score, skill))
         scored.sort(key=lambda pair: pair[0], reverse=True)
-        return [s for _, s in scored[:4]]
+        return [s for _, s in scored[:2]]
 
 
 @dataclass
