@@ -119,6 +119,15 @@ def test_full_workbench_api(tmp_path: Path) -> None:
     assert "memory_hits" in hit_stream.text
     assert "ManiMux USB camera drop" in hit_stream.text
 
+    # Negative regression: generic paper/movie prompt mentioning ManiMux must NOT falsely fire gripper or USB priors
+    miss_stream = client.post(
+        "/api/chat/stream",
+        json={"session_id": sess, "message": "Check which supplementary movies are listed in my ManiMux paper", "viewport": {"view": "papers"}},
+    )
+    assert miss_stream.status_code == 200
+    assert '"type": "memory_hits"' not in miss_stream.text
+    assert '"memory_hits": []' in miss_stream.text
+
     fb = client.post(f"/api/memory/entries/{added['id']}/feedback", json={"delta": 1}).json()
     assert fb["feedback"] == 1
 

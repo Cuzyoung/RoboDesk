@@ -37,12 +37,26 @@ VIEW_DOMAIN_BOOST = {
     "mind": {"papers_ideas", "profile"},
 }
 
+GENERIC_TERMS = {
+    "data", "dataset", "paper", "code", "repo", "file", "files", "check", "show", "list",
+    "local", "help", "model", "train", "video", "movie", "script", "folder", "project",
+    "robodesk", "manimux", "skill", "tool", "tools", "chat", "note", "notes", "test",
+}
+
+def _term_hit(term: str, text: str) -> bool:
+    t = term.strip().lower()
+    if not t:
+        return False
+    if re.fullmatch(r"[a-z0-9_\-\s]+", t):
+        return bool(re.search(rf"(?<![a-z0-9_]){re.escape(t)}(?![a-z0-9_])", text))
+    return t in text
+
 STARTER_ENTRIES = [
     {
         "id": "mem_demo_gripper",
         "domain": "hardware_robot",
         "title": "Verify Gripper & Coordinate Frame First",
-        "triggers": ["gripper", "action space", "eef", "frame", "coordinate", "manimux"],
+        "triggers": ["gripper", "action space", "eef", "coordinate frame", "end effector"],
         "content": "Before analyzing teleop trajectories or policy outputs, always confirm gripper open/close polarity (0 vs 1), absolute vs delta action semantics, and the EEF reference frame (Base vs Camera).",
         "fix": "",
         "hit_count": 0,
@@ -205,36 +219,38 @@ class MemoryService:
         return None
 
     def recall(self, query: str, viewport: dict[str, Any] | None = None, top_k: int = 4) -> list[dict[str, Any]]:
-        """Explicit Prior Hit Engine: matches domain priors & pitfalls and records hit counts."""
+        """High-precision Prior Hit Engine: word-boundary trigger/title match only (no raw body or UI-tab noise)."""
+        q_low = (query or "").strip().lower()
+        if not q_low:
+            return []
         entries = self.list_entries(include_deprecated=True)
-        vp = viewport or {}
-        q_low = f"{query} {vp.get('view', '')} {vp.get('filePath', '')} {vp.get('episodeId', '')}".lower()
-        q_words = {w for w in re.findall(r"[a-z0-9_]{2,}|[\u4e00-\u9fff]{2,}", q_low)}
-        boosted_domains = VIEW_DOMAIN_BOOST.get(vp.get("view", ""), set())
-
+        boosted_domains = VIEW_DOMAIN_BOOST.get((viewport or {}).get("view", ""), set())
         scored: list[tuple[float, list[str], dict[str, Any]]] = []
         for e in entries:
             if e.get("status", "active") != "active":
                 continue
             matched: list[str] = []
-            score = 0.0
+            score, trig_hits, title_hits = 0.0, 0, 0
             for tr in e.get("triggers") or []:
-                tl = tr.lower()
-                if tl and tl in q_low:
-                    score += 3.2
+                tl = tr.strip().lower()
+                if len(tl) < 2 or tl in GENERIC_TERMS:
+                    continue
+                if _term_hit(tl, q_low):
+                    score += 3.6 if (" " in tl or len(tl) >= 5) else 3.0
+                    trig_hits += 1
                     matched.append(tr)
-            hay = f"{e.get('title', '')} {e.get('content', '')} {e.get('fix', '')}".lower()
-            for w in q_words:
-                if w in hay:
-                    score += 1.0
-                    if len(matched) < 4 and w not in matched:
+            title_toks = {w for w in re.findall(r"[a-z0-9_]{3,}|[\u4e00-\u9fff]{2,}", e.get("title", "").lower()) if w not in GENERIC_TERMS}
+            for w in title_toks:
+                if _term_hit(w, q_low):
+                    score += 1.5
+                    title_hits += 1
+                    if len(matched) < 4 and w.lower() not in {m.lower() for m in matched}:
                         matched.append(w)
-            if e.get("domain") == "profile" and score > 0:
-                score += 0.6
-            if e.get("domain") in boosted_domains and score > 0:
-                score += 0.8
-            if score >= 1.8:
-                score += math.log1p(max(0, int(e.get("hit_count", 0)))) * 0.4 + int(e.get("feedback", 0)) * 0.6
+            min_score = 5.0 if int(e.get("feedback", 0)) <= -2 else 3.0
+            if score >= min_score and (trig_hits >= 1 or title_hits >= 2):
+                if e.get("domain") in boosted_domains:
+                    score += 0.5
+                score += math.log1p(max(0, int(e.get("hit_count", 0)))) * 0.3 + int(e.get("feedback", 0)) * 0.5
                 scored.append((score, matched[:4], e))
 
         scored.sort(key=lambda x: x[0], reverse=True)

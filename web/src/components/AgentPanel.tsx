@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from "react";
-import { BookMarked, Bot, Brain, Eye, Send, Settings, Star, Terminal, ThumbsDown, ThumbsUp } from "lucide-react";
+import { Activity, BookMarked, Bot, Brain, Eye, Send, Settings, Star, Terminal, ThumbsDown, ThumbsUp, X } from "lucide-react";
 import { api } from "../api";
 import type { ChatMessage, CliSlashCmd, MemoryHit, PublicConfig, SkillInfo, UIAction, ViewportContext } from "../types";
 
@@ -106,59 +106,69 @@ function FormattedText({ text }: { text: string }) {
   );
 }
 
-function MemoryHitBar({ hits }: { hits: MemoryHit[] }) {
+function ActivityRail({ tools, hits, running, onClose }: { tools: string[]; hits: MemoryHit[]; running: boolean; onClose: () => void }) {
   const [expanded, setExpanded] = useState<string | null>(null);
   const [voted, setVoted] = useState<Record<string, number>>({});
-  if (!hits.length) return null;
-
-  const vote = async (id: string, delta: number) => {
-    await api.feedbackMemoryEntry(id, delta);
-    setVoted((v) => ({ ...v, [id]: delta }));
-  };
+  const traceEndRef = useRef<HTMLDivElement | null>(null);
+  useEffect(() => { traceEndRef.current?.scrollIntoView({ behavior: "smooth" }); }, [tools.length]);
+  const vote = async (id: string, delta: number) => { await api.feedbackMemoryEntry(id, delta); setVoted((v) => ({ ...v, [id]: delta })); };
 
   return (
-    <div className="mb-3 rounded-xl border border-amber-500/30 bg-amber-500/10 px-3 py-2">
-      <div className="flex flex-wrap items-center gap-1.5">
-        <span className="inline-flex items-center gap-1 text-xs font-semibold text-amber-300">
-          <Brain className="h-3.5 w-3.5" /> {hits.length} Prior{hits.length > 1 ? "s" : ""} Matched:
+    <aside className="flex w-72 shrink-0 flex-col border-l border-zinc-800/80 bg-zinc-950/90 xl:w-80">
+      <div className="flex items-center justify-between border-b border-zinc-800/80 px-3.5 py-2.5">
+        <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-zinc-200">
+          <Activity className={`h-3.5 w-3.5 ${running ? "animate-pulse text-sky-400" : "text-zinc-400"}`} />
+          Activity {running && <span className="rounded bg-sky-500/15 px-1.5 py-0.5 text-[10px] font-medium text-sky-300">Live</span>}
         </span>
-        {hits.map((h) => (
-          <button
-            key={h.id}
-            onClick={() => setExpanded(expanded === h.id ? null : h.id)}
-            className="rounded-md bg-zinc-950/80 px-2 py-0.5 text-xs text-amber-100 ring-1 ring-amber-500/30 hover:ring-amber-400"
-          >
-            [{h.domain}] {h.title} <span className="mono text-amber-400">×{h.hit_count}</span>
-          </button>
-        ))}
+        <button onClick={onClose} title="Hide activity rail" className="rounded p-1 text-zinc-500 hover:bg-zinc-800 hover:text-zinc-200"><X className="h-3.5 w-3.5" /></button>
       </div>
-      {expanded &&
-        hits
-          .filter((h) => h.id === expanded)
-          .map((h) => (
-            <div key={h.id} className="mt-2 rounded-lg bg-zinc-950/90 p-2.5 text-xs text-zinc-200">
-              <div className="leading-relaxed">{h.content}</div>
-              {h.fix && <div className="mt-1 text-emerald-300">Verified fix: {h.fix}</div>}
-              <div className="mt-2 flex items-center justify-between text-zinc-400">
-                <span className="mono">Matched: {(h.matched_terms || []).join(", ")}</span>
-                <div className="flex gap-1.5">
-                  <button
-                    onClick={() => vote(h.id, 1)}
-                    className={`inline-flex items-center gap-1 rounded px-2 py-0.5 ${voted[h.id] === 1 ? "bg-emerald-500/30 text-emerald-200" : "bg-zinc-800 hover:text-white"}`}
-                  >
-                    <ThumbsUp className="h-3 w-3" /> Helpful
+      <div className="flex-1 space-y-4 overflow-y-auto p-3 text-xs">
+        {hits.length > 0 && (
+          <div>
+            <div className="mb-1.5 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-amber-300/90"><Brain className="h-3.5 w-3.5" /> Matched Priors ({hits.length})</div>
+            <div className="space-y-1.5">
+              {hits.map((h) => (
+                <div key={h.id} className="rounded-lg border border-amber-500/25 bg-amber-500/5 p-2">
+                  <button onClick={() => setExpanded(expanded === h.id ? null : h.id)} className="flex w-full items-center justify-between gap-1 text-left font-medium text-amber-100">
+                    <span className="truncate">[{h.domain}] {h.title}</span><span className="mono shrink-0 text-[10px] text-amber-400">×{h.hit_count}</span>
                   </button>
-                  <button
-                    onClick={() => vote(h.id, -2)}
-                    className={`inline-flex items-center gap-1 rounded px-2 py-0.5 ${voted[h.id] === -2 ? "bg-rose-500/30 text-rose-200" : "bg-zinc-800 hover:text-white"}`}
-                  >
-                    <ThumbsDown className="h-3 w-3" /> False Hit
-                  </button>
+                  {expanded === h.id && (
+                    <div className="mt-2 space-y-1.5 border-t border-amber-500/20 pt-2 text-[11px] text-zinc-300">
+                      <div className="leading-relaxed">{h.content}</div>
+                      {h.fix && <div className="text-emerald-300">Fix: {h.fix}</div>}
+                      <div className="mono text-[10px] text-zinc-500">Matched: {(h.matched_terms || []).join(", ")}</div>
+                      <div className="flex gap-1.5 pt-0.5">
+                        <button onClick={() => vote(h.id, 1)} className={`inline-flex items-center gap-1 rounded px-2 py-0.5 ${voted[h.id] === 1 ? "bg-emerald-500/30 text-emerald-200" : "bg-zinc-800 text-zinc-300 hover:text-white"}`}><ThumbsUp className="h-3 w-3" /> Helpful</button>
+                        <button onClick={() => vote(h.id, -2)} className={`inline-flex items-center gap-1 rounded px-2 py-0.5 ${voted[h.id] === -2 ? "bg-rose-500/30 text-rose-200" : "bg-zinc-800 text-zinc-300 hover:text-white"}`}><ThumbsDown className="h-3 w-3" /> False Hit</button>
+                      </div>
+                    </div>
+                  )}
                 </div>
-              </div>
+              ))}
             </div>
-          ))}
-    </div>
+          </div>
+        )}
+        <div>
+          <div className="mb-1.5 flex items-center gap-1.5 text-[11px] font-semibold uppercase tracking-wider text-zinc-400"><Terminal className="h-3.5 w-3.5 text-sky-400" /> Execution Trace ({tools.length})</div>
+          {tools.length === 0 ? (
+            <div className="rounded-lg border border-dashed border-zinc-800 px-3 py-4 text-center text-[11px] text-zinc-500">Tool calls and matched priors for the active turn appear here, keeping the chat clean.</div>
+          ) : (
+            <ol className="space-y-1.5">
+              {tools.map((t, i) => {
+                const isLast = running && i === tools.length - 1;
+                return (
+                  <li key={i} title={t} className={`flex items-start gap-2 rounded-lg border px-2.5 py-1.5 ${isLast ? "border-sky-500/40 bg-sky-500/10 text-sky-200" : "border-zinc-800/80 bg-zinc-900/60 text-zinc-300"}`}>
+                    <span className={`mt-1 h-1.5 w-1.5 shrink-0 rounded-full ${isLast ? "animate-pulse bg-sky-400" : "bg-emerald-400/70"}`} />
+                    <span className="mono break-all text-[11px] leading-snug line-clamp-2">{t}</span>
+                  </li>
+                );
+              })}
+            </ol>
+          )}
+          <div ref={traceEndRef} />
+        </div>
+      </div>
+    </aside>
   );
 }
 
@@ -166,21 +176,8 @@ function MessageRatingBar({ msg, onRated }: { msg: ChatMessage; onRated: (rating
   const [rating, setRating] = useState(msg.rating || 0);
   const [note, setNote] = useState(msg.feedback_note || "");
   const [showNote, setShowNote] = useState(false);
-
-  const pick = async (r: number) => {
-    setRating(r);
-    setShowNote(r <= 2);
-    await api.rateMessage(msg.id, r, note);
-    onRated(r, note);
-  };
-
-  const saveNote = async (e: React.FormEvent) => {
-    e.preventDefault();
-    await api.rateMessage(msg.id, rating || 2, note);
-    onRated(rating || 2, note);
-    setShowNote(false);
-  };
-
+  const pick = async (r: number) => { setRating(r); setShowNote(r <= 2); await api.rateMessage(msg.id, r, note); onRated(r, note); };
+  const saveNote = async (e: React.FormEvent) => { e.preventDefault(); await api.rateMessage(msg.id, rating || 2, note); onRated(rating || 2, note); setShowNote(false); };
   return (
     <div className="mt-3 border-t border-zinc-800/80 pt-2">
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs text-zinc-400">
@@ -191,30 +188,14 @@ function MessageRatingBar({ msg, onRated }: { msg: ChatMessage; onRated: (rating
               <Star className={`h-3.5 w-3.5 ${s <= rating ? "fill-amber-400 text-amber-400" : "text-zinc-600 hover:text-zinc-300"}`} />
             </button>
           ))}
-          {rating > 0 && (
-            <span className="ml-1.5 text-amber-300">
-              {rating <= 2 ? "Flagged for correction on next consolidation" : rating >= 4 ? "Prioritized for memory consolidation" : `${rating}★`}
-            </span>
-          )}
+          {rating > 0 && <span className="ml-1.5 text-amber-300">{rating <= 2 ? "Flagged for correction on next consolidation" : rating >= 4 ? "Prioritized for memory consolidation" : `${rating}★`}</span>}
         </div>
-        {rating > 0 && !showNote && (
-          <button onClick={() => setShowNote(true)} className="text-zinc-500 hover:text-zinc-200">
-            {note ? `Note: ${note.slice(0, 24)}` : "+ Add feedback"}
-          </button>
-        )}
+        {rating > 0 && !showNote && <button onClick={() => setShowNote(true)} className="text-zinc-500 hover:text-zinc-200">{note ? `Note: ${note.slice(0, 24)}` : "+ Add feedback"}</button>}
       </div>
       {showNote && (
         <form onSubmit={saveNote} className="mt-2 flex gap-2">
-          <input
-            autoFocus
-            value={note}
-            onChange={(e) => setNote(e.target.value)}
-            placeholder="What should the agent do differently next time? (Enter to save)"
-            className="flex-1 rounded-lg border border-zinc-700 bg-zinc-950 px-2.5 py-1 text-xs text-zinc-100 focus:border-amber-500 focus:outline-none"
-          />
-          <button type="submit" className="rounded-lg bg-amber-500 px-2.5 py-1 text-xs font-semibold text-zinc-950">
-            Save
-          </button>
+          <input autoFocus value={note} onChange={(e) => setNote(e.target.value)} placeholder="What should the agent do differently next time? (Enter to save)" className="flex-1 rounded-lg border border-zinc-700 bg-zinc-950 px-2.5 py-1 text-xs text-zinc-100 focus:border-amber-500 focus:outline-none" />
+          <button type="submit" className="rounded-lg bg-amber-500 px-2.5 py-1 text-xs font-semibold text-zinc-950">Save</button>
         </form>
       )}
     </div>
@@ -233,6 +214,9 @@ export function AgentPanel({
   const [liveText, setLiveText] = useState("");
   const [liveTools, setLiveTools] = useState<string[]>([]);
   const [liveHits, setLiveHits] = useState<MemoryHit[]>([]);
+  const [railOpen, setRailOpen] = useState(false);
+  const [railDismissed, setRailDismissed] = useState(false);
+  const [inspectedId, setInspectedId] = useState<string | null>(null);
   const endRef = useRef<HTMLDivElement | null>(null);
 
   const activeProvider = config?.model.provider || "codex_cli";
@@ -331,6 +315,7 @@ export function AgentPanel({
     setLiveText("");
     setLiveTools([]);
     setLiveHits([]);
+    setInspectedId(null);
 
     setMessages((prev) => [
       ...prev,
@@ -390,20 +375,26 @@ export function AgentPanel({
     .join(" · ");
 
   const isFull = mode === "full";
+  useEffect(() => {
+    if (isFull && !railDismissed && (liveTools.length > 0 || liveHits.length > 0)) setRailOpen(true);
+  }, [isFull, railDismissed, liveTools.length, liveHits.length]);
+
+  const inspectedMsg = inspectedId ? messages.find((m) => m.id === inspectedId) : null;
+  const fallbackMsg = [...messages].reverse().find((m) => m.role === "assistant" && ((m.tool_calls?.length || 0) > 0 || (m.memory_hits?.length || 0) > 0));
+  const railTools = inspectedMsg ? (inspectedMsg.tool_calls || []).map((t) => t.name) : streaming ? liveTools : (fallbackMsg?.tool_calls || []).map((t) => t.name);
+  const railHits = inspectedMsg ? (inspectedMsg.memory_hits || []) : streaming ? liveHits : (fallbackMsg?.memory_hits || []);
+  const railCount = railTools.length + railHits.length;
+  const inspectTurn = (msgId: string | null) => { setInspectedId(msgId); setRailOpen(true); setRailDismissed(false); };
 
   return (
     <section
       style={isFull ? undefined : { width: sideWidth }}
-      className={`flex h-full flex-col bg-zinc-950 ${
-        isFull ? "min-w-0 flex-1" : "shrink-0"
-      }`}
+      className={`flex h-full flex-col bg-zinc-950 ${isFull ? "min-w-0 flex-1" : "shrink-0"}`}
     >
       <div className="flex items-center justify-between gap-2 border-b border-zinc-800 px-5 py-3">
         <div className="flex min-w-0 items-center gap-2.5">
           <Bot className="h-5 w-5 shrink-0 text-sky-400" />
-          <span className="truncate text-base font-semibold text-white">
-            {sessionTitle || "Research Chat"}
-          </span>
+          <span className="truncate text-base font-semibold text-white">{sessionTitle || "Research Chat"}</span>
           {contextSummary && (
             <span className="mono hidden items-center gap-1 rounded-md bg-sky-500/15 px-2 py-0.5 text-xs text-sky-200 sm:inline-flex">
               <Eye className="h-3.5 w-3.5" /> {contextSummary}
@@ -412,22 +403,25 @@ export function AgentPanel({
         </div>
         <div className="flex shrink-0 items-center gap-2">
           <button
-            onClick={onOpenMind}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-800 bg-zinc-900 px-2.5 py-1.5 text-xs text-zinc-200 hover:border-amber-500/50 hover:text-amber-200"
+            onClick={() => { setRailOpen((o) => { if (o) setRailDismissed(true); else setRailDismissed(false); return !o; }); }}
+            className={`inline-flex items-center gap-1.5 rounded-lg border px-2.5 py-1.5 text-xs ${railOpen ? "border-sky-500/50 bg-sky-500/10 text-sky-200" : "border-zinc-800 bg-zinc-900 text-zinc-300 hover:border-zinc-700"}`}
           >
+            <Activity className={`h-3.5 w-3.5 ${streaming ? "animate-pulse text-sky-400" : ""}`} />
+            Activity{railCount > 0 ? ` (${railCount})` : ""}
+          </button>
+          <button onClick={onOpenMind} className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-800 bg-zinc-900 px-2.5 py-1.5 text-xs text-zinc-200 hover:border-amber-500/50 hover:text-amber-200">
             <BookMarked className="h-3.5 w-3.5" /> Memory
           </button>
-          <button
-            onClick={onOpenSettings}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-800 bg-zinc-900 px-2.5 py-1.5 text-xs text-zinc-200 hover:border-sky-500/50"
-          >
+          <button onClick={onOpenSettings} className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-800 bg-zinc-900 px-2.5 py-1.5 text-xs text-zinc-200 hover:border-sky-500/50">
             <Settings className="h-3.5 w-3.5" /> {providerLabel}
           </button>
         </div>
       </div>
 
-      <div className="flex-1 overflow-y-auto px-5 py-6">
-        <div className={`mx-auto space-y-5 ${isFull ? "max-w-3xl" : "max-w-full"}`}>
+      <div className="flex min-h-0 flex-1 overflow-hidden">
+        <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
+          <div className="flex-1 overflow-y-auto px-5 py-6">
+            <div className={`mx-auto space-y-5 ${isFull ? "max-w-3xl" : "max-w-full"}`}>
           {messages.length === 0 && !streaming && (
             <div className="space-y-6 pt-4">
               <div className="space-y-1.5">
@@ -470,34 +464,26 @@ export function AgentPanel({
                     : "rounded-2xl border border-zinc-800/90 bg-zinc-900/60 px-5 py-4 text-zinc-100"
                 }
               >
-                {m.role === "assistant" && m.memory_hits && m.memory_hits.length > 0 && (
-                  <MemoryHitBar hits={m.memory_hits} />
-                )}
-                {m.tool_calls && m.tool_calls.length > 0 && (
-                  <details className="mb-3 rounded-lg border border-zinc-800/80 bg-zinc-950/60 px-2.5 py-1.5 text-xs text-zinc-400">
-                    <summary className="cursor-pointer select-none list-none font-medium text-zinc-400 hover:text-zinc-200">
-                      <span className="inline-flex items-center gap-1.5"><Terminal className="h-3 w-3 text-emerald-400" /> Used {m.tool_calls.length} tool{m.tool_calls.length > 1 ? "s" : ""} (click to inspect)</span>
-                    </summary>
-                    <div className="mt-2 flex flex-wrap gap-1.5">
-                      {m.tool_calls.map((tc, i) => (
-                        <span key={i} className="mono rounded bg-zinc-900 px-2 py-0.5 text-[11px] text-emerald-300">{tc.name}</span>
-                      ))}
-                    </div>
-                  </details>
+                {m.role === "assistant" && ((m.tool_calls?.length || 0) > 0 || (m.memory_hits?.length || 0) > 0) && (
+                  <div className="mb-2.5 flex flex-wrap items-center gap-1.5">
+                    {(m.tool_calls?.length || 0) > 0 && (
+                      <button onClick={() => inspectTurn(m.id)} className="inline-flex items-center gap-1 rounded-full border border-zinc-800 bg-zinc-950/70 px-2.5 py-0.5 text-[11px] text-zinc-400 hover:border-sky-500/40 hover:text-sky-200">
+                        <Terminal className="h-3 w-3 text-emerald-400" /> {m.tool_calls!.length} step{m.tool_calls!.length > 1 ? "s" : ""}
+                      </button>
+                    )}
+                    {(m.memory_hits?.length || 0) > 0 && (
+                      <button onClick={() => inspectTurn(m.id)} className="inline-flex items-center gap-1 rounded-full border border-amber-500/30 bg-amber-500/10 px-2.5 py-0.5 text-[11px] text-amber-200 hover:border-amber-400">
+                        <Brain className="h-3 w-3" /> {m.memory_hits!.length} prior{m.memory_hits!.length > 1 ? "s" : ""}
+                      </button>
+                    )}
+                  </div>
                 )}
                 {m.role === "user" ? (
                   <div className="whitespace-pre-wrap">{m.content}</div>
                 ) : (
                   <>
                     <FormattedText text={m.content} />
-                    <MessageRatingBar
-                      msg={m}
-                      onRated={(r, n) =>
-                        setMessages((prev) =>
-                          prev.map((x) => (x.id === m.id ? { ...x, rating: r, feedback_note: n } : x))
-                        )
-                      }
-                    />
+                    <MessageRatingBar msg={m} onRated={(r, n) => setMessages((prev) => prev.map((x) => (x.id === m.id ? { ...x, rating: r, feedback_note: n } : x)))} />
                   </>
                 )}
               </div>
@@ -506,14 +492,17 @@ export function AgentPanel({
 
           {streaming && (
             <div className="rounded-2xl border border-sky-500/40 bg-zinc-900/80 px-5 py-4 text-zinc-100">
-              {liveHits.length > 0 && <MemoryHitBar hits={liveHits} />}
-              {liveTools.length > 0 && (
-                <div className="mb-2.5 flex flex-wrap gap-1.5">
-                  {liveTools.map((t, i) => (
-                    <span key={i} className="mono rounded-md bg-sky-500/20 px-2 py-0.5 text-xs text-sky-300">
-                      Running: {t}
+              {(liveTools.length > 0 || liveHits.length > 0) && (
+                <div className="mb-2.5 flex items-center justify-between gap-2 rounded-lg border border-zinc-800/80 bg-zinc-950/70 px-3 py-1.5 text-xs">
+                  <span className="flex min-w-0 items-center gap-2 text-sky-300">
+                    <span className="h-1.5 w-1.5 shrink-0 animate-pulse rounded-full bg-sky-400" />
+                    <span className="mono truncate">
+                      {liveTools.length > 0 ? `Step ${liveTools.length} · ${liveTools[liveTools.length - 1]}` : `${liveHits.length} prior${liveHits.length > 1 ? "s" : ""} matched`}
                     </span>
-                  ))}
+                  </span>
+                  <button onClick={() => inspectTurn(null)} className="shrink-0 text-[11px] font-medium text-zinc-400 hover:text-sky-300">
+                    {railOpen ? "Viewing" : "Inspect"}
+                  </button>
                 </div>
               )}
               {liveText ? <FormattedText text={liveText} /> : <span className="text-sm text-zinc-400">Codex is thinking and inspecting local context...</span>}
@@ -582,14 +571,9 @@ export function AgentPanel({
               <Send className="h-4 w-4" />
             </button>
           </form>
-          {/* Inline CLI / Model / Effort / Sandbox switcher (like Codex / Claude Code) */}
+          {/* Inline CLI / Model / Effort / Sandbox switcher */}
           <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[11px] text-zinc-400">
-            <select
-              value={activeProvider}
-              onChange={(e) => onQuickConfig({ provider: e.target.value, model: "" })}
-              title="Switch CLI / Model Provider"
-              className="rounded-md border border-zinc-800 bg-zinc-900 px-2 py-1 text-zinc-200 hover:border-zinc-700"
-            >
+            <select value={activeProvider} onChange={(e) => onQuickConfig({ provider: e.target.value, model: "" })} title="Switch CLI / Model Provider" className="rounded-md border border-zinc-800 bg-zinc-900 px-2 py-1 text-zinc-200 hover:border-zinc-700">
               <option value="codex_cli">Codex CLI{config?.model.codex_available ? " ✓" : ""}</option>
               <option value="claude_cli">Claude CLI{config?.model.claude_available ? " ✓" : ""}</option>
               <option value="openai">OpenAI API</option>
@@ -599,34 +583,19 @@ export function AgentPanel({
               <option value="local_heuristic">Offline</option>
             </select>
             {cliProfile && cliProfile.models.length > 0 && (
-              <select
-                value={config?.model.model || ""}
-                onChange={(e) => onQuickConfig({ model: e.target.value })}
-                title="Switch active model"
-                className="mono rounded-md border border-zinc-800 bg-zinc-900 px-2 py-1 text-zinc-200 hover:border-zinc-700"
-              >
+              <select value={config?.model.model || ""} onChange={(e) => onQuickConfig({ model: e.target.value })} title="Switch active model" className="mono rounded-md border border-zinc-800 bg-zinc-900 px-2 py-1 text-zinc-200 hover:border-zinc-700">
                 <option value="">Model: {cliProfile.default_model || "default"}</option>
                 {cliProfile.models.map((m) => <option key={m} value={m}>{m}</option>)}
               </select>
             )}
             {cliProfile && cliProfile.efforts.length > 0 && (
-              <select
-                value={config?.model.reasoning_effort || ""}
-                onChange={(e) => onQuickConfig({ reasoning_effort: e.target.value })}
-                title="Reasoning effort"
-                className="rounded-md border border-zinc-800 bg-zinc-900 px-2 py-1 text-amber-300 hover:border-zinc-700"
-              >
+              <select value={config?.model.reasoning_effort || ""} onChange={(e) => onQuickConfig({ reasoning_effort: e.target.value })} title="Reasoning effort" className="rounded-md border border-zinc-800 bg-zinc-900 px-2 py-1 text-amber-300 hover:border-zinc-700">
                 <option value="">Effort: {cliProfile.default_effort || "default"}</option>
                 {cliProfile.efforts.map((ef) => <option key={ef} value={ef}>Effort: {ef}</option>)}
               </select>
             )}
             {(activeProvider === "codex_cli" || activeProvider === "claude_cli") && (
-              <select
-                value={config?.model.codex_sandbox || "read-only"}
-                onChange={(e) => onQuickConfig({ codex_sandbox: e.target.value })}
-                title="Sandbox permission mode"
-                className="rounded-md border border-zinc-800 bg-zinc-900 px-2 py-1 text-zinc-300 hover:border-zinc-700"
-              >
+              <select value={config?.model.codex_sandbox || "read-only"} onChange={(e) => onQuickConfig({ codex_sandbox: e.target.value })} title="Sandbox permission mode" className="rounded-md border border-zinc-800 bg-zinc-900 px-2 py-1 text-zinc-300 hover:border-zinc-700">
                 <option value="read-only">read-only</option>
                 <option value="workspace-write">workspace-write</option>
                 <option value="danger-full-access">full-access</option>
@@ -635,6 +604,9 @@ export function AgentPanel({
             <span className="ml-auto hidden text-zinc-500 sm:inline">Type <kbd className="mono text-zinc-400">/</kbd> for commands</span>
           </div>
         </div>
+      </div>
+        </div>
+        {railOpen && <ActivityRail tools={railTools} hits={railHits} running={streaming && !inspectedId} onClose={() => { setRailOpen(false); setRailDismissed(true); }} />}
       </div>
     </section>
   );

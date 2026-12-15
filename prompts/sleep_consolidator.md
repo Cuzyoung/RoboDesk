@@ -5,6 +5,8 @@ Rating contrast rules:
 - High-rated replies (4-5 stars): treat as positive examples; extract high-value insights, analysis patterns, and domain priors.
 - Low-rated replies (1-2 stars): treat as negative examples; NEVER save wrong claims from a low-rated reply as truth. Instead, combine the failure with the user's correction note into a `profile` preference or `pitfall` guardrail so the mistake never repeats.
 - Strip machine-specific absolute paths so the memory pack stays portable across machines, and avoid duplicating existing entries.
+- NEVER save meta-questions about RoboDesk itself (its skills, MCP tools, UI layout, or capabilities) as research memories.
+- Triggers MUST be specific technical terms or multi-word phrases (e.g., `"action space"`, `"usb bandwidth"`, `"gripper polarity"`). NEVER use generic single words (`"paper"`, `"data"`, `"code"`, `"skill"`, `"movie"`) or a bare project/repo name alone as a trigger.
 - If there is nothing durable worth keeping, return `"operations": []`.
 
 Output strict JSON only (no extra prose):
