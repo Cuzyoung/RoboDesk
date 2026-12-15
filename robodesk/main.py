@@ -472,6 +472,22 @@ def create_app(workspace_root: Path | str | None = None, seed_demo: bool = True,
     @app.post("/api/memory/sleep-now")
     async def sleep_consolidate_now() -> dict[str, Any]: return await memory.run_sleep_consolidation(cfg_box["cfg"])
 
+    @app.post("/api/memory/sleep-steer")
+    def sleep_steer(payload: dict[str, Any]) -> dict[str, Any]:
+        p = str(payload.get("prompt") or "").strip()
+        if not p: raise HTTPException(status_code=400, detail="prompt required")
+        return {"queued": True, "pending": memory.steer_sleep(p)}
+
+    @app.post("/api/memory/sleep-stream")
+    async def sleep_stream(payload: dict[str, Any]):
+        async def _gen():
+            try:
+                async for ev in memory.stream_sleep_consolidation(cfg_box["cfg"], str(payload.get("prompt") or ""), bool(payload.get("include_radar", True))):
+                    yield f"data: {json.dumps(ev, ensure_ascii=False)}\n\n"
+            except Exception as exc:
+                yield f"data: {json.dumps({'type': 'error', 'message': str(exc)}, ensure_ascii=False)}\n\n"
+        return StreamingResponse(_gen(), media_type="text/event-stream", headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
+
     @app.get("/api/memory/export")
     def export_memory_pack():
         return Response(content=memory.export_pack_zip(), media_type="application/zip", headers={"Content-Disposition": 'attachment; filename="robodesk-memory-pack.zip"'})

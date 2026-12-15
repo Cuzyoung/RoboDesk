@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from "react";
 import { ArrowUp, Brain, Code2, Database, File, FileText, Folder, MessageSquare, Network, Search, Settings, X } from "lucide-react";
 import { api } from "./api";
 import { AgentPanel } from "./components/AgentPanel";
+import { SleepSummaryModal } from "./components/SleepSummaryModal";
 import { CodeView } from "./components/CodeView";
 import { DataHubView } from "./components/DataHubView";
 import { MindMapCanvas } from "./components/MindMapCanvas";
@@ -60,6 +61,7 @@ export default function App() {
   const [searchQ, setSearchQ] = useState("");
   const [searchHits, setSearchHits] = useState<Asset[]>([]);
   const [settingsOpen, setSettingsOpen] = useState(false);
+  const [sleepOpen, setSleepOpen] = useState(false);
   const [createKind, setCreateKind] = useState<"project" | "dataset" | "paper" | "repo" | "note" | null>(null);
   const [activeArtifact, setActiveArtifact] = useState<Asset | null>(null);
 
@@ -454,6 +456,7 @@ export default function App() {
               onRefreshAll={() => { refreshAll(activeProjectId); pollCurator(activeProjectId); }}
               onOpenSettings={() => setSettingsOpen(true)}
               onOpenMind={() => updateViewport({ view: "mind" })}
+              onOpenSleep={() => setSleepOpen(true)}
             />
           </div>
           {termOpen && (
@@ -496,6 +499,7 @@ export default function App() {
 
       {createKind && <CreateAssetModal kind={createKind} projectId={activeProjectId} onClose={() => setCreateKind(null)} onCreated={async (asset) => { setCreateKind(null); await refreshAll(asset.kind === "project" ? asset.id : activeProjectId); openAsset(asset); }} />}
       {settingsOpen && config && <SettingsModal config={config} skills={skills} onClose={() => setSettingsOpen(false)} onSaved={(updated) => { setConfig(updated); setSettingsOpen(false); }} />}
+      {sleepOpen && <SleepSummaryModal onClose={() => setSleepOpen(false)} onCompleted={() => refreshAll(activeProjectId)} onOpenMind={() => updateViewport({ view: "mind" })} />}
 
       {activeArtifact && (
         <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-6">

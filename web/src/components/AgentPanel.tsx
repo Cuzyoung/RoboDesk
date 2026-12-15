@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import MarkdownIt from "markdown-it";
 // @ts-ignore transitive dep from markmap-lib
 import katex from "katex";
-import { Activity, BookMarked, Bot, Brain, Eye, ImagePlus, Send, Settings, Square, Star, Terminal, ThumbsDown, ThumbsUp, X } from "lucide-react";
+import { Activity, BookMarked, Bot, Brain, Eye, ImagePlus, Moon, Send, Settings, Square, Star, Terminal, ThumbsDown, ThumbsUp, X } from "lucide-react";
 import { api } from "../api";
 import type { ChatMessage, CliSlashCmd, MemoryHit, PublicConfig, SkillInfo, UIAction, ViewportContext } from "../types";
 
@@ -26,6 +26,7 @@ interface Props {
   onRefreshAll: () => void;
   onOpenSettings: () => void;
   onOpenMind: () => void;
+  onOpenSleep: () => void;
 }
 
 // Original frameless flat geometric duotone icons crafted for RoboDesk
@@ -251,7 +252,7 @@ function MessageRatingBar({ msg, onRated }: { msg: ChatMessage; onRated: (rating
 
 export function AgentPanel({
   mode, sideWidth = 430, sessionId, sessionTitle, viewport, config, skills, providerLabel, isOfflineMode,
-  externalPrompt, onSessionChange, onNewSession, onQuickConfig, onUIAction, onOpenFilePath, onRefreshAll, onOpenSettings, onOpenMind,
+  externalPrompt, onSessionChange, onNewSession, onQuickConfig, onUIAction, onOpenFilePath, onRefreshAll, onOpenSettings, onOpenMind, onOpenSleep,
 }: Props) {
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [input, setInput] = useState("");
@@ -465,6 +466,9 @@ export function AgentPanel({
             <Activity className={`h-3.5 w-3.5 ${streaming ? "animate-pulse text-sky-400" : ""}`} />
             Activity{railCount > 0 ? ` (${railCount})` : ""}
           </button>
+          <button onClick={onOpenSleep} title="Run interactive DeepSeek Sleep-Time Summary" className="inline-flex items-center gap-1.5 rounded-lg border border-amber-500/30 bg-amber-500/10 px-2.5 py-1.5 text-xs text-amber-200 hover:border-amber-400/60 hover:bg-amber-500/20">
+            <Moon className="h-3.5 w-3.5" /> Sleep
+          </button>
           <button onClick={onOpenMind} className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-800 bg-zinc-900 px-2.5 py-1.5 text-xs text-zinc-200 hover:border-amber-500/50 hover:text-amber-200">
             <BookMarked className="h-3.5 w-3.5" /> Memory
           </button>
@@ -507,6 +511,19 @@ export function AgentPanel({
                     </button>
                   );
                 })}
+                <button
+                  onClick={onOpenSleep}
+                  className={`${isFull ? "sm:col-span-2" : ""} flex items-center justify-between gap-3 rounded-xl border border-amber-500/30 bg-amber-500/[0.06] px-4 py-3 text-left transition hover:border-amber-400/60 hover:bg-amber-500/10`}
+                >
+                  <div className="flex items-center gap-3">
+                    <div className="flex h-7 w-7 shrink-0 items-center justify-center rounded-lg bg-amber-500/20 text-amber-300"><Moon className="h-4 w-4" /></div>
+                    <div>
+                      <div className="text-sm font-semibold text-amber-100">Sleep-Time Summary</div>
+                      <div className="text-xs text-zinc-400">One-click bedtime DeepSeek recap · distill today's priors, screen arXiv, and steer live with prompts</div>
+                    </div>
+                  </div>
+                  <span className="shrink-0 rounded-lg bg-amber-400/15 px-2.5 py-1 text-xs font-medium text-amber-200">Start →</span>
+                </button>
               </div>
             </div>
           )}

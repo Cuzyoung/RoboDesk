@@ -110,6 +110,7 @@ class MemoryService:
         self.is_consolidating = False
         self.is_curating = False
         self.is_refreshing_radar = False
+        self._sleep_steer_queue: list[str] = []
         self.last_curator_event: dict[str, Any] = {"at": "", "updated": False, "summary": "", "mounted": [], "mindmap_id": None}
         self._ensure_pack()
 
@@ -397,6 +398,100 @@ class MemoryService:
             manifest["changelog"] = [{"at": now, "processed": len(msgs), "saved": len(saved_ids), "summary": manifest["last_summary"]}, *(manifest.get("changelog") or [])][:20]
             self._save_manifest(manifest)
             return {"status": "completed", "processed": len(msgs), "saved": len(saved_ids), "summary": manifest["last_summary"]}
+        finally:
+            self.is_consolidating = False
+
+    def steer_sleep(self, prompt: str) -> int:
+        txt = (prompt or "").strip()
+        if txt:
+            self._sleep_steer_queue.append(txt)
+        return len(self._sleep_steer_queue)
+
+    async def stream_sleep_consolidation(self, cfg: AppConfig, user_prompt: str = "", include_radar: bool = True):
+        """Interactive streaming Sleep-Time Summary with live mid-flight prompt steering."""
+        if self.is_consolidating:
+            if user_prompt.strip():
+                n = self.steer_sleep(user_prompt)
+                yield {"type": "steer_queued", "prompt": user_prompt.strip(), "pending": n}
+            else:
+                yield {"type": "error", "message": "Sleep-time summary is already running."}
+            return
+        self.is_consolidating = True
+        self._sleep_steer_queue.clear()
+        steer_history: list[str] = [user_prompt.strip()] if user_prompt.strip() else []
+        try:
+            yield {"type": "step", "step": "scan", "status": "running", "detail": "Scanning unconsolidated research chats..."}
+            msgs = self.db.list_unconsolidated_messages(limit=160)
+            sess_cnt = len({m.get("session_id") for m in msgs if m.get("session_id")})
+            yield {"type": "step", "step": "scan", "status": "done", "detail": f"Found {len(msgs)} unconsolidated message(s) across {sess_cnt} chat(s)."}
+            cc = cfg.consolidator
+            can_llm = bool(cc.api_key or "127.0.0.1" in cc.base_url or "localhost" in cc.base_url)
+            total_saved, last_summary, pass_idx = 0, "", 0
+            def _fmt(m: dict[str, Any]) -> str:
+                r = int(m.get("rating") or 0)
+                tag = f" [rating:{r}/5" + (f" note:{m['feedback_note']}" if m.get("feedback_note") else "") + "]" if r else ""
+                return f"[{m['role']}{tag}] {m['content'][:700]}"
+            transcript = "\n".join(_fmt(m) for m in msgs[-60:])
+
+            while True:
+                pass_idx += 1
+                if pass_idx == 1 and not msgs and not steer_history:
+                    last_summary = "No new unconsolidated chats since the last summary. Type a prompt below anytime to steer or add a bedtime note."
+                    yield {"type": "step", "step": "distill", "status": "done", "detail": "Nothing new to consolidate."}
+                    yield {"type": "summary", "text": last_summary}
+                    break
+                label = "DeepSeek applying your live prompt..." if pass_idx > 1 else ("DeepSeek distilling with your guidance..." if steer_history else "DeepSeek distilling chats into durable robotics priors...")
+                yield {"type": "step", "step": "distill", "status": "running", "detail": label}
+                existing = self.list_entries()
+                exist_brief = "\n".join(f"- ({e['domain']}) {e['title']}: {e['content'][:120]}" for e in existing[:40])
+                steer_block = "\n".join(f"- {s}" for s in steer_history) or "(none)"
+                if can_llm:
+                    prompt = (
+                        f"{load_prompt('sleep_consolidator')}\n\n{load_prompt('embodied_knowhow')}\n\n"
+                        f"## Existing Memory\n{exist_brief or '(none)'}\n\n## User Live Steering / Focus Instructions\n{steer_block}\n\n"
+                        f"## Previous Bedtime Summary\n{last_summary or '(first pass)'}\n\n## Unconsolidated Transcript\n{transcript or '(none — focus on user steering + existing memory)'}"
+                    )
+                    parsed = await self._call_cheap_json(cfg, prompt, timeout=90.0)
+                    last_summary = str(parsed.get("summary") or last_summary or "Consolidation pass complete.")
+                    for dt in (parsed.get("delete_titles") or [])[:6]:
+                        match = next((e for e in self.list_entries() if e["title"].lower() == str(dt).strip().lower()), None)
+                        if match and self.delete_entry(match["id"]):
+                            yield {"type": "prior_deleted", "title": match["title"]}
+                    for op in (parsed.get("operations") or [])[:12]:
+                        if op.get("title"):
+                            saved = self.upsert_entry(op)
+                            total_saved += 1
+                            yield {"type": "prior", "entry": saved}
+                else:
+                    last_summary = "Configure DeepSeek API key in Settings for AI sleep-time distillation."
+                yield {"type": "summary", "text": last_summary}
+                if msgs and pass_idx == 1:
+                    self.db.mark_messages_consolidated([m["id"] for m in msgs])
+                # Check if user injected any live steering prompt while DeepSeek was working
+                if self._sleep_steer_queue and pass_idx < 5:
+                    new_steers = list(self._sleep_steer_queue)
+                    self._sleep_steer_queue.clear()
+                    steer_history.extend(new_steers)
+                    yield {"type": "steer_applied", "prompts": new_steers}
+                    continue
+                yield {"type": "step", "step": "distill", "status": "done", "detail": f"Saved/updated {total_saved} prior(s) in {pass_idx} pass(es)."}
+                break
+
+            manifest = self._load_manifest()
+            now = utc_now()
+            manifest["last_consolidated_at"] = now
+            manifest["last_summary"] = last_summary
+            manifest["changelog"] = [{"at": now, "processed": len(msgs), "saved": total_saved, "summary": last_summary}, *(manifest.get("changelog") or [])][:20]
+            self._save_manifest(manifest)
+
+            if include_radar and can_llm:
+                yield {"type": "step", "step": "radar", "status": "running", "detail": "Screening latest arXiv cs.RO papers with DeepSeek..."}
+                try:
+                    rr = await self.refresh_radar(cfg)
+                    yield {"type": "step", "step": "radar", "status": "done", "detail": rr.get("summary") or f"Checked arXiv: +{rr.get('added', 0)} kept, -{rr.get('pruned', 0)} pruned."}
+                except Exception as exc:
+                    yield {"type": "step", "step": "radar", "status": "done", "detail": f"Radar skipped: {exc}"}
+            yield {"type": "done", "saved": total_saved, "processed": len(msgs), "summary": last_summary}
         finally:
             self.is_consolidating = False
 
