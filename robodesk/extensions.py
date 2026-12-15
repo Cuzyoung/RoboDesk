@@ -87,6 +87,8 @@ class SkillRegistry:
                 continue
             for skill_md in sorted(root.glob("*/SKILL.md")):
                 folder = skill_md.parent
+                if folder.name.startswith("."):
+                    continue
                 fm, body = _parse_skill_frontmatter(skill_md.read_text(encoding="utf-8"))
                 manifest_path = folder / "manifest.yaml"
                 manifest: dict[str, Any] = {}
@@ -99,9 +101,10 @@ class SkillRegistry:
                 name = str(meta.get("name") or folder.name)
                 raw_f = meta.get("features") if isinstance(meta.get("features"), dict) else {}
                 feats = {k: [str(x) for x in (raw_f.get(k) or [])] for k in ("intents", "artifacts", "signals", "not_when") if raw_f.get(k)}
+                is_user_skill = ".codex" in folder.parts or ".claude" in folder.parts
                 found[name] = SkillSpec(
-                    name=name, category=str(meta.get("category") or "general"),
-                    maturity=str((meta.get("validation") or {}).get("level") or meta.get("maturity") or "L1"),
+                    name=name, category=str(meta.get("category") or ("user" if is_user_skill else "general")),
+                    maturity=str((meta.get("validation") or {}).get("level") or meta.get("maturity") or ("L3" if is_user_skill else "L1")),
                     description=str(meta.get("description") or ""), capabilities=list(meta.get("capabilities") or []),
                     tags=list(meta.get("tags") or []), features=feats, source_path=str(folder), instructions=body[:MAX_SKILL_CHARS],
                 )

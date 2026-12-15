@@ -41,8 +41,15 @@ def test_full_workbench_api(tmp_path: Path) -> None:
 
     skills = client.get("/api/skills").json()["items"]
     skill_names = {s["name"] for s in skills}
-    assert {"robotics-research-core", "trajectory-diagnostics", "paper-dissection", "codebase-dataflow", "research-mindmap", "memory-and-pitfalls", "experiment-analysis", "skill-builder"}.issubset(skill_names)
-    assert all(s.get("features", {}).get("intents") and s.get("features", {}).get("not_when") for s in skills)
+    builtin = {"robotics-research-core", "trajectory-diagnostics", "paper-dissection", "codebase-dataflow", "research-mindmap", "memory-and-pitfalls", "experiment-analysis", "skill-builder"}
+    assert builtin.issubset(skill_names)
+    assert all(s.get("features", {}).get("intents") and s.get("features", {}).get("not_when") for s in skills if s["name"] in builtin)
+
+    # Image paste upload & stop endpoint
+    tiny_png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+X2dIAAAAASUVORK5CYII="
+    up = client.post("/api/chat/upload-image", json={"data_url": tiny_png, "filename": "frame.png"}).json()
+    assert Path(up["path"]).is_file()
+    assert client.post("/api/chat/sessions/nonexistent/stop").status_code == 200
 
     # 2. Seeded unified asset graph & instant FTS5 search
     assets = client.get("/api/assets").json()["items"]

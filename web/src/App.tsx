@@ -12,39 +12,21 @@ import { TerminalDrawer } from "./components/TerminalDrawer";
 import type { Asset, FsBrowseResult, PublicConfig, SkillInfo, UIAction, ViewKind, ViewportContext } from "./types";
 
 const TOP_TABS: Array<{ id: ViewKind; label: string; icon: any }> = [
-  { id: "chat", label: "Chat", icon: MessageSquare },
-  { id: "mindmap", label: "Mind Map", icon: Network },
-  { id: "data", label: "Datasets", icon: Database },
-  { id: "papers", label: "Papers", icon: FileText },
-  { id: "code", label: "Code", icon: Code2 },
-  { id: "mind", label: "Priors & Pitfalls", icon: Brain },
+  { id: "chat", label: "Chat", icon: MessageSquare }, { id: "mindmap", label: "Mind Map", icon: Network },
+  { id: "data", label: "Datasets", icon: Database }, { id: "papers", label: "Papers", icon: FileText },
+  { id: "code", label: "Code", icon: Code2 }, { id: "mind", label: "Priors & Pitfalls", icon: Brain },
 ];
 
 function ResizeHandle({ onDrag, dir = "col" }: { onDrag: (delta: number) => void; dir?: "col" | "row" }) {
   const start = (e: React.MouseEvent) => {
     e.preventDefault();
     let last = dir === "col" ? e.clientX : e.clientY;
-    const onMove = (ev: MouseEvent) => {
-      const cur = dir === "col" ? ev.clientX : ev.clientY;
-      onDrag(cur - last);
-      last = cur;
-    };
-    const onUp = () => {
-      window.removeEventListener("mousemove", onMove);
-      window.removeEventListener("mouseup", onUp);
-      document.body.style.cursor = "";
-    };
+    const onMove = (ev: MouseEvent) => { const cur = dir === "col" ? ev.clientX : ev.clientY; onDrag(cur - last); last = cur; };
+    const onUp = () => { window.removeEventListener("mousemove", onMove); window.removeEventListener("mouseup", onUp); document.body.style.cursor = ""; };
     document.body.style.cursor = dir === "col" ? "col-resize" : "row-resize";
-    window.addEventListener("mousemove", onMove);
-    window.addEventListener("mouseup", onUp);
+    window.addEventListener("mousemove", onMove); window.addEventListener("mouseup", onUp);
   };
-  return (
-    <div
-      onMouseDown={start}
-      title={dir === "col" ? "Drag to resize panel" : "Drag to resize terminal"}
-      className={dir === "col" ? "z-20 w-1.5 shrink-0 cursor-col-resize bg-zinc-800/80 transition hover:bg-sky-500" : "z-20 h-1.5 shrink-0 cursor-row-resize bg-zinc-800/80 transition hover:bg-sky-500"}
-    />
-  );
+  return <div onMouseDown={start} title={dir === "col" ? "Drag to resize panel" : "Drag to resize terminal"} className={dir === "col" ? "z-20 w-1.5 shrink-0 cursor-col-resize bg-zinc-800/80 transition hover:bg-sky-500" : "z-20 h-1.5 shrink-0 cursor-row-resize bg-zinc-800/80 transition hover:bg-sky-500"} />;
 }
 
 export default function App() {
@@ -105,28 +87,13 @@ export default function App() {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === "k") {
-        e.preventDefault();
-        setSearchOpen((o) => !o);
-      } else if ((e.metaKey || e.ctrlKey) && e.key === "`") {
-        e.preventDefault();
-        setTermOpen((o) => !o);
-      } else if ((e.metaKey || e.ctrlKey) && (e.key === "=" || e.key === "+")) {
-        e.preventDefault();
-        setFontPx((px) => Math.min(22, px + 1));
-      } else if ((e.metaKey || e.ctrlKey) && e.key === "-") {
-        e.preventDefault();
-        setFontPx((px) => Math.max(12, px - 1));
-      } else if ((e.metaKey || e.ctrlKey) && e.key === "0") {
-        e.preventDefault();
-        setFontPx(16);
-      }
-      if (e.key === "Escape") {
-        setSearchOpen(false);
-        setSettingsOpen(false);
-        setCreateKind(null);
-        setActiveArtifact(null);
-      }
+      const mod = e.metaKey || e.ctrlKey;
+      if (mod && e.key.toLowerCase() === "k") { e.preventDefault(); setSearchOpen((o) => !o); }
+      else if (mod && e.key === "`") { e.preventDefault(); setTermOpen((o) => !o); }
+      else if (mod && (e.key === "=" || e.key === "+")) { e.preventDefault(); setFontPx((px) => Math.min(22, px + 1)); }
+      else if (mod && e.key === "-") { e.preventDefault(); setFontPx((px) => Math.max(12, px - 1)); }
+      else if (mod && e.key === "0") { e.preventDefault(); setFontPx(16); }
+      if (e.key === "Escape") { setSearchOpen(false); setSettingsOpen(false); setCreateKind(null); setActiveArtifact(null); }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);

@@ -3,7 +3,7 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import MarkdownIt from "markdown-it";
 // @ts-ignore transitive dep from markmap-lib
 import katex from "katex";
-import { Activity, BookMarked, Bot, Brain, Eye, Send, Settings, Star, Terminal, ThumbsDown, ThumbsUp, X } from "lucide-react";
+import { Activity, BookMarked, Bot, Brain, Eye, ImagePlus, Send, Settings, Square, Star, Terminal, ThumbsDown, ThumbsUp, X } from "lucide-react";
 import { api } from "../api";
 import type { ChatMessage, CliSlashCmd, MemoryHit, PublicConfig, SkillInfo, UIAction, ViewportContext } from "../types";
 
@@ -139,7 +139,7 @@ function FormattedText({ text, onOpenFilePath }: { text: string; onOpenFilePath?
 
 type RoutedSkill = { name: string; reason: string };
 
-function ActivityRail({ tools, hits, skills, running, onClose }: { tools: string[]; hits: MemoryHit[]; skills: RoutedSkill[]; running: boolean; onClose: () => void }) {
+function ActivityRail({ tools, hits, skills, running, onOpenFilePath, onClose }: { tools: string[]; hits: MemoryHit[]; skills: RoutedSkill[]; running: boolean; onOpenFilePath?: (path: string) => void; onClose: () => void }) {
   const [expanded, setExpanded] = useState<string | null>(null);
   const [voted, setVoted] = useState<Record<string, number>>({});
   const traceEndRef = useRef<HTMLDivElement | null>(null);
@@ -202,9 +202,10 @@ function ActivityRail({ tools, hits, skills, running, onClose }: { tools: string
             <ol className="space-y-1.5">
               {tools.map((t, i) => {
                 const isLast = running && i === tools.length - 1;
+                const editPath = t.startsWith("edit: ") ? t.slice(6).replace(/\s*\([^)]+\)\s*$/, "").trim() : "";
                 return (
-                  <li key={i} title={t} className={`flex items-start gap-2 rounded-lg border px-2.5 py-1.5 ${isLast ? "border-sky-500/40 bg-sky-500/10 text-sky-200" : "border-zinc-800/80 bg-zinc-900/60 text-zinc-300"}`}>
-                    <span className={`mt-1 h-1.5 w-1.5 shrink-0 rounded-full ${isLast ? "animate-pulse bg-sky-400" : "bg-emerald-400/70"}`} />
+                  <li key={i} title={t} onClick={() => editPath && onOpenFilePath?.(editPath)} className={`flex items-start gap-2 rounded-lg border px-2.5 py-1.5 ${editPath ? "cursor-pointer border-emerald-500/35 bg-emerald-500/10 text-emerald-200 hover:border-emerald-400" : isLast ? "border-sky-500/40 bg-sky-500/10 text-sky-200" : "border-zinc-800/80 bg-zinc-900/60 text-zinc-300"}`}>
+                    <span className={`mt-1 h-1.5 w-1.5 shrink-0 rounded-full ${editPath ? "bg-emerald-400" : isLast ? "animate-pulse bg-sky-400" : "bg-zinc-500"}`} />
                     <span className="mono break-all text-[11px] leading-snug line-clamp-2">{t}</span>
                   </li>
                 );
@@ -265,7 +266,28 @@ export function AgentPanel({
   const [railOpen, setRailOpen] = useState(false);
   const [railDismissed, setRailDismissed] = useState(false);
   const [inspectedId, setInspectedId] = useState<string | null>(null);
+  const [images, setImages] = useState<Array<{ path: string; name: string; preview: string }>>([]);
+  const abortRef = useRef<AbortController | null>(null);
+  const imgInputRef = useRef<HTMLInputElement | null>(null);
   const endRef = useRef<HTMLDivElement | null>(null);
+
+  const attachImageFile = (file: File) => {
+    const reader = new FileReader();
+    reader.onload = async () => {
+      const dataUrl = String(reader.result || "");
+      if (!dataUrl.startsWith("data:image/")) return;
+      try {
+        const up = await api.uploadChatImage(dataUrl, file.name || "paste.png");
+        setImages((prev) => [...prev.slice(-3), { path: up.path, name: up.name, preview: dataUrl }]);
+      } catch { /* ignore upload error */ }
+    };
+    reader.readAsDataURL(file);
+  };
+
+  const stopRun = () => {
+    abortRef.current?.abort();
+    if (sessionId) api.stopChat(sessionId).catch(() => {});
+  };
 
   const activeProvider = config?.model.provider || "codex_cli";
   const cliKey = activeProvider === "codex_cli" || activeProvider === "claude_cli" ? activeProvider : "api";
@@ -359,52 +381,35 @@ export function AgentPanel({
       if (expanded === null) return;
       prompt = expanded;
     }
-    setStreaming(true);
-    setLiveText("");
-    setLiveTools([]);
-    setLiveHits([]);
-    setLiveSkills([]);
-    setInspectedId(null);
-
-    setMessages((prev) => [
-      ...prev,
-      {
-        id: `tmp_${Date.now()}`,
-        session_id: sessionId || "",
-        role: "user",
-        content: prompt,
-        viewport,
-        created_at: new Date().toISOString(),
-      },
-    ]);
+    const attachedPaths = images.map((im) => im.path);
+    const displayPrompt = attachedPaths.length ? `${prompt}\n\n[Attached ${attachedPaths.length} image${attachedPaths.length > 1 ? "s" : ""}]` : prompt;
+    setImages([]);
+    setStreaming(true); setLiveText(""); setLiveTools([]); setLiveHits([]); setLiveSkills([]); setInspectedId(null);
+    const ac = new AbortController();
+    abortRef.current = ac;
+    setMessages((prev) => [...prev, { id: `tmp_${Date.now()}`, session_id: sessionId || "", role: "user", content: displayPrompt, viewport, created_at: new Date().toISOString() }]);
 
     try {
       await api.streamChat(sessionId, prompt, viewport, (ev) => {
-        if (ev.type === "session" && ev.session_id && ev.session_id !== sessionId) {
-          onSessionChange(ev.session_id);
-        } else if (ev.type === "routed_skills" && ev.skills) {
-          setLiveSkills(ev.skills);
-        } else if (ev.type === "memory_hits" && ev.hits) {
-          setLiveHits(ev.hits);
-        } else if (ev.type === "delta") {
-          setLiveText((t) => t + ev.text);
-        } else if (ev.type === "tool_start") {
-          setLiveTools((ts) => [...ts, ev.name]);
-        } else if (ev.type === "ui_action" && ev.ui_action) {
-          onUIAction(ev.ui_action);
-        } else if (ev.type === "done" && ev.message) {
+        if (ev.type === "session" && ev.session_id && ev.session_id !== sessionId) onSessionChange(ev.session_id);
+        else if (ev.type === "routed_skills" && ev.skills) setLiveSkills(ev.skills);
+        else if (ev.type === "memory_hits" && ev.hits) setLiveHits(ev.hits);
+        else if (ev.type === "delta") setLiveText((t) => t + ev.text);
+        else if (ev.type === "tool_start") setLiveTools((ts) => [...ts, ev.name]);
+        else if (ev.type === "ui_action" && ev.ui_action) onUIAction(ev.ui_action);
+        else if (ev.type === "done" && ev.message) {
           setMessages((prev) => [...prev, ev.message]);
           if (ev.routed_skills?.length) setTurnSkills((m) => ({ ...m, [ev.message.id]: ev.routed_skills }));
           setLiveText(""); setLiveTools([]); setLiveHits([]); setLiveSkills([]);
           onRefreshAll();
         }
-      });
+      }, { images: attachedPaths, signal: ac.signal });
     } catch (err: any) {
-      setMessages((prev) => [
-        ...prev,
-        { id: `err_${Date.now()}`, session_id: sessionId || "", role: "assistant", content: `Error: ${err.message}`, created_at: new Date().toISOString() },
-      ]);
+      if (err?.name !== "AbortError") {
+        setMessages((prev) => [...prev, { id: `err_${Date.now()}`, session_id: sessionId || "", role: "assistant", content: `Error: ${err.message}`, created_at: new Date().toISOString() }]);
+      }
     } finally {
+      abortRef.current = null;
       setStreaming(false);
     }
   };
@@ -596,11 +601,31 @@ export function AgentPanel({
               ))}
             </div>
           )}
+          {images.length > 0 && (
+            <div className="mb-2 flex flex-wrap gap-2">
+              {images.map((im) => (
+                <div key={im.path} className="relative flex items-center gap-1.5 rounded-lg border border-zinc-700 bg-zinc-900 p-1 pr-6">
+                  <img src={im.preview} alt={im.name} className="h-10 w-10 rounded object-cover" />
+                  <span className="mono max-w-[120px] truncate text-[11px] text-zinc-300">{im.name}</span>
+                  <button type="button" onClick={() => setImages((prev) => prev.filter((x) => x.path !== im.path))} className="absolute right-1 top-1 rounded p-0.5 text-zinc-400 hover:text-white"><X className="h-3 w-3" /></button>
+                </div>
+              ))}
+            </div>
+          )}
           <form onSubmit={(e) => { e.preventDefault(); send(); }} className="flex items-end gap-2">
+            <input ref={imgInputRef} type="file" accept="image/*" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; if (f) attachImageFile(f); e.target.value = ""; }} />
+            <button type="button" onClick={() => imgInputRef.current?.click()} title="Attach image (or Ctrl+V paste)" className="rounded-xl border border-zinc-700 bg-zinc-900 p-3 text-zinc-300 hover:border-sky-500/60 hover:text-white">
+              <ImagePlus className="h-4 w-4" />
+            </button>
             <textarea
               rows={2}
               value={input}
               onChange={(e) => setInput(e.target.value)}
+              onPaste={(e) => {
+                for (const item of Array.from(e.clipboardData.items)) {
+                  if (item.type.startsWith("image/")) { const f = item.getAsFile(); if (f) { e.preventDefault(); attachImageFile(f); } }
+                }
+              }}
               onKeyDown={(e) => {
                 if (slashItems.length > 0) {
                   if (e.key === "ArrowDown") { e.preventDefault(); setSlashIdx((i) => (i + 1) % slashItems.length); return; }
@@ -615,12 +640,18 @@ export function AgentPanel({
                 }
                 if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); }
               }}
-              placeholder="Ask anything or type / for CLI commands (/effort, /model, /cli, /sandbox)..."
+              placeholder="Ask anything, Ctrl+V an image, or type / for commands..."
               className="flex-1 resize-none rounded-xl border border-zinc-700 bg-zinc-900 px-4 py-2.5 text-sm text-zinc-100 placeholder:text-zinc-500 focus:border-sky-500 focus:outline-none"
             />
-            <button type="submit" disabled={streaming || !input.trim()} className="rounded-xl bg-sky-500 px-4 py-3 text-sm font-semibold text-zinc-950 hover:bg-sky-400 disabled:opacity-40">
-              <Send className="h-4 w-4" />
-            </button>
+            {streaming ? (
+              <button type="button" onClick={stopRun} title="Stop running turn" className="rounded-xl bg-rose-500 px-4 py-3 text-sm font-semibold text-white hover:bg-rose-400">
+                <Square className="h-4 w-4 fill-current" />
+              </button>
+            ) : (
+              <button type="submit" disabled={!input.trim()} className="rounded-xl bg-sky-500 px-4 py-3 text-sm font-semibold text-zinc-950 hover:bg-sky-400 disabled:opacity-40">
+                <Send className="h-4 w-4" />
+              </button>
+            )}
           </form>
           {/* Inline CLI / Model / Effort / Sandbox switcher */}
           <div className="mt-2 flex flex-wrap items-center gap-1.5 text-[11px] text-zinc-400">
@@ -657,7 +688,7 @@ export function AgentPanel({
         </div>
       </div>
         </div>
-        {railOpen && <ActivityRail tools={railTools} hits={railHits} skills={railSkills} running={streaming && !inspectedId} onClose={() => { setRailOpen(false); setRailDismissed(true); }} />}
+        {railOpen && <ActivityRail tools={railTools} hits={railHits} skills={railSkills} running={streaming && !inspectedId} onOpenFilePath={onOpenFilePath} onClose={() => { setRailOpen(false); setRailDismissed(true); }} />}
       </div>
     </section>
   );

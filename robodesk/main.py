@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-import argparse, asyncio, fcntl, json, os, pty, re, signal, struct, subprocess, termios, time
+import argparse, asyncio, base64, fcntl, json, os, pty, re, signal, struct, subprocess, termios, time
 from contextlib import asynccontextmanager
 from pathlib import Path
 from typing import Any
@@ -17,7 +17,7 @@ from pydantic import BaseModel, Field
 from .agent import RoboticsAgent
 from .config import AppConfig, WorkspacePaths, is_forbidden_mount_path, load_config, public_config_dict, resolve_local_uri, save_config
 from .data_engine import create_default_adapter_registry, load_dataset_card, range_file_response, save_dataset_card
-from .db import Database
+from .db import Database, new_id
 from .doc_code import PAPER_CARD_FIELDS, build_repo_tree, extract_code_outline, extract_pdf_pages, find_primary_pdf, list_asset_files, list_dir_children, read_repo_file, resolve_safe_subfile, search_repo
 from .extensions import LocalSubprocessRunner, SkillRegistry
 from .mcp_server import RoboDeskMCPServer
@@ -38,7 +38,7 @@ class LinkReq(BaseModel):
     source_id: str; target_id: str; relation: str = "relates_to"
 
 class ChatStreamReq(BaseModel):
-    session_id: str | None = None; message: str; viewport: dict[str, Any] = Field(default_factory=dict)
+    session_id: str | None = None; message: str; viewport: dict[str, Any] = Field(default_factory=dict); images: list[str] = Field(default_factory=list)
 
 class WorkflowReq(BaseModel):
     workflow: str; target_id: str
@@ -516,6 +516,26 @@ def create_app(workspace_root: Path | str | None = None, seed_demo: bool = True,
             raise HTTPException(status_code=404, detail="Message not found")
         return updated
 
+    @app.post("/api/chat/sessions/{session_id}/stop")
+    def stop_chat_session(session_id: str) -> dict[str, Any]:
+        return {"stopped": agent.abort_session(session_id)}
+
+    @app.post("/api/chat/upload-image")
+    def upload_chat_image(payload: dict[str, Any]) -> dict[str, Any]:
+        raw = str(payload.get("data_url") or "")
+        m = re.match(r"^data:image/(png|jpeg|jpg|webp|gif);base64,(.+)$", raw, re.S)
+        if not m:
+            raise HTTPException(status_code=400, detail="Unsupported image format")
+        ext = "jpg" if m.group(1) == "jpeg" else m.group(1)
+        data = base64.b64decode(m.group(2))
+        if len(data) > 10 * 1024 * 1024:
+            raise HTTPException(status_code=400, detail="Image exceeds 10MB limit")
+        up_dir = paths.cache_dir / "uploads"
+        up_dir.mkdir(parents=True, exist_ok=True)
+        fp = up_dir / f"{new_id('img')}.{ext}"
+        fp.write_bytes(data)
+        return {"path": str(fp), "name": str(payload.get("filename") or fp.name)}
+
     @app.post("/api/chat/stream")
     async def chat_stream(req: ChatStreamReq):
         sid = req.session_id
@@ -524,7 +544,7 @@ def create_app(workspace_root: Path | str | None = None, seed_demo: bool = True,
 
         async def event_gen():
             yield f"data: {json.dumps({'type': 'session', 'session_id': sid})}\n\n"
-            async for ev in agent.stream_turn(sid, req.message, req.viewport):
+            async for ev in agent.stream_turn(sid, req.message, req.viewport, images=req.images):
                 yield f"data: {json.dumps(ev, ensure_ascii=False)}\n\n"
 
         return StreamingResponse(event_gen(), media_type="text/event-stream")

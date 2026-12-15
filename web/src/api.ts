@@ -124,20 +124,23 @@ export const api = {
   curatorStatus: () =>
     req<{ is_curating: boolean; at: string; updated: boolean; summary: string; mounted: string[]; mindmap_id: string | null }>("/api/curator/status"),
 
+  stopChat: (sessionId: string) => req<{ stopped: boolean }>(`/api/chat/sessions/${sessionId}/stop`, { method: "POST" }),
+  uploadChatImage: (data_url: string, filename = "paste.png") => req<{ path: string; name: string }>("/api/chat/upload-image", { method: "POST", body: JSON.stringify({ data_url, filename }) }),
+
   async streamChat(
     sessionId: string | undefined,
     message: string,
     viewport: ViewportContext,
-    onEvent: (ev: any) => void
+    onEvent: (ev: any) => void,
+    opts?: { images?: string[]; signal?: AbortSignal }
   ): Promise<void> {
     const res = await fetch("/api/chat/stream", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ session_id: sessionId, message, viewport }),
+      body: JSON.stringify({ session_id: sessionId, message, viewport, images: opts?.images || [] }),
+      signal: opts?.signal,
     });
-    if (!res.ok || !res.body) {
-      throw new Error(`Stream error: HTTP ${res.status}`);
-    }
+    if (!res.ok || !res.body) throw new Error(`Stream error: HTTP ${res.status}`);
     const reader = res.body.getReader();
     const decoder = new TextDecoder();
     let buffer = "";
@@ -150,11 +153,7 @@ export const api = {
       for (const frame of frames) {
         const line = frame.split("\n").find((l) => l.startsWith("data: "));
         if (!line) continue;
-        try {
-          onEvent(JSON.parse(line.slice(6)));
-        } catch {
-          // ignore malformed partial frame
-        }
+        try { onEvent(JSON.parse(line.slice(6))); } catch { /* partial frame */ }
       }
     }
   },

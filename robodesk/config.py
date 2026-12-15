@@ -145,10 +145,10 @@ class WorkspacePaths:
         self.cards_dir = self.meta_dir / "cards"
         self.analyses_dir = self.meta_dir / "analyses"
         self.demo_dir = self.meta_dir / "demo_data"
-        self.skills_dirs = [self.repo_root / "skills", self.meta_dir / "skills"]
+        self.skills_dirs = [self.repo_root / "skills", self.meta_dir / "skills", Path.home() / ".codex" / "skills", Path.home() / ".claude" / "skills"]
 
     def ensure(self) -> None:
-        for d in (self.root, self.meta_dir, self.memory_dir, self.projects_dir, self.notes_dir, self.cards_dir, self.analyses_dir, self.cache_dir, self.cache_dir / "papers", self.meta_dir / "skills"):
+        for d in (self.root, self.meta_dir, self.memory_dir, self.projects_dir, self.notes_dir, self.cards_dir, self.analyses_dir, self.cache_dir, self.cache_dir / "papers", self.cache_dir / "uploads", self.meta_dir / "skills"):
             d.mkdir(parents=True, exist_ok=True)
 
     def project_dir(self, project_id: str | None) -> Path:
