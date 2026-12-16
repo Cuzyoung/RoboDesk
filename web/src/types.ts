@@ -95,6 +95,8 @@ export interface MemoryHit {
 
 export interface MemoryEntry {
   id: string;
+  scope?: "global" | "project";
+  project_id?: string;
   domain: string;
   title: string;
   triggers: string[];

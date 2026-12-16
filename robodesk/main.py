@@ -448,26 +448,26 @@ def create_app(workspace_root: Path | str | None = None, seed_demo: bool = True,
     def run_workflow(req: WorkflowReq) -> dict[str, Any]: return workflows.run(req.workflow, req.target_id)
 
     @app.get("/api/memory")
-    def get_memory() -> dict[str, Any]: return {"content": memory.read_memory()}
+    def get_memory(project_id: str | None = None) -> dict[str, Any]: return {"content": memory.read_memory(project_id=project_id)}
 
     @app.put("/api/memory")
     def put_memory(payload: dict[str, str]) -> dict[str, Any]: return {"content": memory.write_memory(payload.get("content", ""))}
 
     @app.get("/api/memory/pack")
-    def get_memory_pack() -> dict[str, Any]: return memory.pack_status(cfg_box["cfg"])
+    def get_memory_pack(project_id: str | None = None) -> dict[str, Any]: return memory.pack_status(cfg_box["cfg"], project_id=project_id)
 
     @app.post("/api/memory/entries")
     def upsert_memory_entry(payload: dict[str, Any]) -> dict[str, Any]: return memory.upsert_entry(payload)
 
     @app.post("/api/memory/entries/{entry_id}/feedback")
-    def feedback_memory_entry(entry_id: str, payload: dict[str, int]) -> dict[str, Any]:
-        updated = memory.record_feedback(entry_id, int(payload.get("delta", 1)))
+    def feedback_memory_entry(entry_id: str, payload: dict[str, Any]) -> dict[str, Any]:
+        updated = memory.record_feedback(entry_id, int(payload.get("delta", 1)), project_id=payload.get("project_id"))
         if not updated:
             raise HTTPException(status_code=404, detail="Memory entry not found")
         return updated
 
     @app.delete("/api/memory/entries/{entry_id}")
-    def delete_memory_entry(entry_id: str) -> dict[str, Any]: return {"deleted": memory.delete_entry(entry_id)}
+    def delete_memory_entry(entry_id: str, project_id: str | None = None) -> dict[str, Any]: return {"deleted": memory.delete_entry(entry_id, project_id=project_id)}
 
     @app.post("/api/memory/sleep-now")
     async def sleep_consolidate_now() -> dict[str, Any]: return await memory.run_sleep_consolidation(cfg_box["cfg"])
@@ -482,7 +482,7 @@ def create_app(workspace_root: Path | str | None = None, seed_demo: bool = True,
     async def sleep_stream(payload: dict[str, Any]):
         async def _gen():
             try:
-                async for ev in memory.stream_sleep_consolidation(cfg_box["cfg"], str(payload.get("prompt") or ""), bool(payload.get("include_radar", True))):
+                async for ev in memory.stream_sleep_consolidation(cfg_box["cfg"], str(payload.get("prompt") or ""), bool(payload.get("include_radar", True)), project_id=payload.get("project_id")):
                     yield f"data: {json.dumps(ev, ensure_ascii=False)}\n\n"
             except Exception as exc:
                 yield f"data: {json.dumps({'type': 'error', 'message': str(exc)}, ensure_ascii=False)}\n\n"

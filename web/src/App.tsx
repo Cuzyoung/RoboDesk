@@ -303,9 +303,10 @@ export default function App() {
           providerBadge={codexActive ? "Codex CLI Ready" : claudeActive ? "Claude CLI Ready" : providerLabel}
           codexReady={!isOfflineMode}
           onSelectProject={(id) => {
-            setActiveProjectId(id);
-            updateViewport({ projectId: id });
-            refreshAll(id);
+            const nextId = id || undefined;
+            setActiveProjectId(nextId);
+            updateViewport({ projectId: nextId });
+            refreshAll(nextId);
           }}
           onDeleteAsset={async (a) => {
             const msg = a.kind === "project"
@@ -511,7 +512,7 @@ export default function App() {
 
       {createKind && <CreateAssetModal kind={createKind} projectId={activeProjectId} onClose={() => setCreateKind(null)} onCreated={async (asset) => { setCreateKind(null); await refreshAll(asset.kind === "project" ? asset.id : activeProjectId); openAsset(asset); }} />}
       {settingsOpen && config && <SettingsModal config={config} skills={skills} fontPx={fontPx} setFontPx={setFontPx} onClose={() => setSettingsOpen(false)} onSaved={(updated) => { setConfig(updated); setSettingsOpen(false); }} />}
-      {sleepOpen && <SleepSummaryModal onClose={() => setSleepOpen(false)} onCompleted={() => refreshAll(activeProjectId)} onOpenMind={() => updateViewport({ view: "mind" })} />}
+      {sleepOpen && <SleepSummaryModal projectId={activeProjectId} onClose={() => setSleepOpen(false)} onCompleted={() => refreshAll(activeProjectId)} onOpenMind={() => updateViewport({ view: "mind" })} />}
 
       {activeArtifact && (
         <div onClick={() => setActiveArtifact(null)} className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-6 backdrop-blur-sm">

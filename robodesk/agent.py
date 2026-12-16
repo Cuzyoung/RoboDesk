@@ -109,7 +109,7 @@ class RoboticsAgent:
         catalog = "\n".join(f"- `{s.name}` ({s.maturity}, {s.category}): {s.description}" for s in all_skills)
         matched = self.skills.match_skills(query, cfg.research_directions)[:2] if active_skills is None else active_skills[:2]
         active_block = "\n\n".join(f"### Active Skill: {s.name} ({s.maturity})\n{s.instructions[:1400]}" for s in matched)
-        mem = self.memory.read_memory()[:2400]
+        mem = self.memory.read_memory(project_id=(viewport or {}).get("projectId"))[:2400]
         base_prompt = load_prompt("robotics_agent", "You are RoboDesk, a deeply technical Embodied AI & Robotics research assistant.")
         knowhow = load_prompt("embodied_knowhow")
         return (

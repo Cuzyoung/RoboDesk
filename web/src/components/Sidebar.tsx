@@ -29,12 +29,12 @@ export function Sidebar({ width, projects, activeProjectId, projectAssets, sessi
         </div>
         <div className="flex items-center gap-1.5">
           <select value={activeProjectId || ""} onChange={(e) => onSelectProject(e.target.value)} className="apple-btn min-w-0 flex-1 rounded-xl px-3 py-2 text-sm font-medium focus:outline-none">
-            {projects.length === 0 && <option value="">(No projects yet)</option>}
+            <option value="">General Desk (Global)</option>
             {projects.map((p) => <option key={p.id} value={p.id}>{isDemoAsset(p) && !p.title.includes("Demo") ? `[Demo] ${p.title}` : p.title}</option>)}
           </select>
           {activeProj && <button onClick={() => onDeleteAsset(activeProj)} title="Remove project from desk (local folder stays intact)" className="apple-btn rounded-xl p-2.5 t2 hover:text-rose-500"><Trash2 className="h-4 w-4" /></button>}
         </div>
-        {folderHint && <div className="mono t3 truncate text-xs" title={folderHint}>{folderHint}</div>}
+        <div className="mono t3 truncate text-xs" title={folderHint || ".robodesk/projects/_unscoped/"}>{folderHint || "Global · .robodesk/projects/_unscoped/"}</div>
       </div>
 
       <div className="mb-3.5 px-1">

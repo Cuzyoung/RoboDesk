@@ -147,21 +147,45 @@ class MemoryService:
     def _save_manifest(self, manifest: dict[str, Any]) -> None:
         self.manifest_file.write_text(yaml.safe_dump(manifest, sort_keys=False, allow_unicode=True), encoding="utf-8")
 
-    def list_entries(self, domain: str | None = None, include_deprecated: bool = False) -> list[dict[str, Any]]:
-        if not self.entries_file.exists():
-            return []
-        entries = yaml.safe_load(self.entries_file.read_text(encoding="utf-8")) or []
+    def _proj_mem_dir(self, project_id: str) -> Path:
+        d = self.paths.project_dir(project_id) / "memory"
+        d.mkdir(parents=True, exist_ok=True)
+        return d
+
+    def _load_file_entries(self, path: Path, scope: str, project_id: str = "") -> list[dict[str, Any]]:
+        if not path.exists(): return []
+        raw = yaml.safe_load(path.read_text(encoding="utf-8")) or []
+        return [{**e, "scope": scope, "project_id": project_id} for e in raw if isinstance(e, dict)]
+
+    def _save_project_entries(self, project_id: str, entries: list[dict[str, Any]]) -> None:
+        d = self._proj_mem_dir(project_id)
+        (d / "entries.yaml").write_text(yaml.safe_dump(entries, sort_keys=False, allow_unicode=True), encoding="utf-8")
+        lines = [f"# Project Memory (`{project_id}`)\n"]
+        for e in entries:
+            if e.get("status", "active") != "deprecated":
+                lines.append(f"- **[{e.get('domain', 'pitfall')}] {e['title']}**: {e.get('content', '')}" + (f" (Fix: {e['fix']})" if e.get("fix") else ""))
+        (d / "MEMORY.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
+
+    def list_entries(self, domain: str | None = None, include_deprecated: bool = False, project_id: str | None = None, scope: str = "all") -> list[dict[str, Any]]:
+        entries: list[dict[str, Any]] = []
+        if scope in ("all", "project") and project_id:
+            entries.extend(self._load_file_entries(self.paths.project_dir(project_id) / "memory" / "entries.yaml", "project", project_id))
+        if scope in ("all", "global"):
+            entries.extend(self._load_file_entries(self.entries_file, "global", ""))
         out = [e for e in entries if include_deprecated or e.get("status", "active") != "deprecated"]
-        if domain and domain in DOMAIN_KEYS:
-            out = [e for e in out if e.get("domain") == domain]
-        return out
+        return [e for e in out if e.get("domain") == domain] if (domain and domain in DOMAIN_KEYS) else out
 
     def _save_entries(self, entries: list[dict[str, Any]]) -> None:
         self.entries_file.write_text(yaml.safe_dump(entries, sort_keys=False, allow_unicode=True), encoding="utf-8")
         self._sync_markdown_views(entries)
 
+    def _save_mixed_hits(self, entries: list[dict[str, Any]], project_id: str | None) -> None:
+        self._save_entries([e for e in entries if e.get("scope", "global") != "project"])
+        if project_id:
+            pe = [e for e in entries if e.get("scope") == "project" and e.get("project_id") == project_id]
+            if pe: self._save_project_entries(project_id, pe)
+
     def _sync_markdown_views(self, entries: list[dict[str, Any]]) -> None:
-        """Mirror structured YAML pack into clean human-readable Git-friendly Markdown files."""
         summary_lines = ["# Research Memory Pack\n"]
         for dkey, dlabel in DOMAINS:
             items = [e for e in entries if e.get("domain") == dkey and e.get("status", "active") != "deprecated"]
@@ -169,22 +193,24 @@ class MemoryService:
             for e in items:
                 tr = ", ".join(e.get("triggers") or [])
                 lines.append(f"## {e['title']} (`{e['id']}` · {e.get('hit_count', 0)} hits)")
-                if tr:
-                    lines.append(f"- **Triggers**: {tr}")
+                if tr: lines.append(f"- **Triggers**: {tr}")
                 lines.append(f"- **Prior**: {e.get('content', '')}")
-                if e.get("fix"):
-                    lines.append(f"- **Verified Fix**: {e['fix']}")
+                if e.get("fix"): lines.append(f"- **Verified Fix**: {e['fix']}")
                 lines.append("")
             (self.domains_dir / f"{dkey}.md").write_text("\n".join(lines), encoding="utf-8")
             if items:
                 summary_lines.append(f"## {dlabel}")
-                for e in items[:8]:
-                    summary_lines.append(f"- **{e['title']}**: {e.get('content', '')[:140]}")
+                for e in items[:8]: summary_lines.append(f"- **{e['title']}**: {e.get('content', '')[:140]}")
                 summary_lines.append("")
         self.memory_file.write_text("\n".join(summary_lines), encoding="utf-8")
 
-    def read_memory(self) -> str:
-        return self.memory_file.read_text(encoding="utf-8") if self.memory_file.exists() else ""
+    def read_memory(self, project_id: str | None = None) -> str:
+        parts = []
+        if project_id:
+            pm = self.paths.project_dir(project_id) / "memory" / "MEMORY.md"
+            if pm.exists(): parts.append(pm.read_text(encoding="utf-8").strip())
+        if self.memory_file.exists(): parts.append(self.memory_file.read_text(encoding="utf-8").strip())
+        return "\n\n".join(p for p in parts if p)
 
     def write_memory(self, content: str) -> str:
         self.memory_file.parent.mkdir(parents=True, exist_ok=True)
@@ -192,58 +218,59 @@ class MemoryService:
         return content
 
     def upsert_entry(self, payload: dict[str, Any]) -> dict[str, Any]:
-        entries = self.list_entries(include_deprecated=True)
+        pid = str(payload.get("project_id") or "").strip()
+        is_proj = payload.get("scope") == "project" and bool(pid)
+        entries = self.list_entries(include_deprecated=True, project_id=pid if is_proj else None, scope="project" if is_proj else "global")
         now = utc_now()
         domain = payload.get("domain") if payload.get("domain") in DOMAIN_KEYS else "pitfall"
         title = str(payload.get("title") or "Untitled Prior").strip()
-        content = ABS_PATH_RE.sub("~", str(payload.get("content") or "").strip())
-        fix = ABS_PATH_RE.sub("~", str(payload.get("fix") or "").strip())
+        content = str(payload.get("content") or "").strip()
+        fix = str(payload.get("fix") or "").strip()
+        if not is_proj:
+            content, fix = ABS_PATH_RE.sub("~", content), ABS_PATH_RE.sub("~", fix)
         triggers = [str(t).strip() for t in (payload.get("triggers") or []) if str(t).strip()][:10]
-
         eid = payload.get("id")
-        target = next(
-            (e for e in entries if (eid and e["id"] == eid) or (e["domain"] == domain and e["title"].lower() == title.lower())),
-            None,
-        )
+        target = next((e for e in entries if (eid and e["id"] == eid) or (e["domain"] == domain and e["title"].lower() == title.lower())), None)
         if target:
-            target.update({"title": title, "content": content or target.get("content", ""), "fix": fix or target.get("fix", ""), "triggers": sorted(set([*(target.get("triggers") or []), *triggers]))[:12], "status": "active", "updated_at": now})
+            target.update({"title": title, "content": content or target.get("content", ""), "fix": fix or target.get("fix", ""), "triggers": sorted(set([*(target.get("triggers") or []), *triggers]))[:12], "status": "active", "scope": "project" if is_proj else "global", "project_id": pid if is_proj else "", "updated_at": now})
             saved = target
         else:
-            saved = {
-                "id": eid or new_id("mem"), "domain": domain, "title": title, "triggers": triggers,
-                "content": content, "fix": fix, "hit_count": 0, "feedback": 0, "status": "active",
-                "created_at": now, "updated_at": now, "last_hit_at": "",
-            }
+            saved = {"id": eid or new_id("mem"), "scope": "project" if is_proj else "global", "project_id": pid if is_proj else "", "domain": domain, "title": title, "triggers": triggers, "content": content, "fix": fix, "hit_count": 0, "feedback": 0, "status": "active", "created_at": now, "updated_at": now, "last_hit_at": ""}
             entries.insert(0, saved)
-        self._save_entries(entries)
+        if is_proj: self._save_project_entries(pid, entries)
+        else: self._save_entries(entries)
         return saved
 
-    def delete_entry(self, entry_id: str) -> bool:
-        entries = self.list_entries(include_deprecated=True)
+    def delete_entry(self, entry_id: str, project_id: str | None = None) -> bool:
+        if project_id:
+            pe = self.list_entries(include_deprecated=True, project_id=project_id, scope="project")
+            kept_p = [e for e in pe if e["id"] != entry_id]
+            if len(kept_p) < len(pe):
+                self._save_project_entries(project_id, kept_p); return True
+        entries = self.list_entries(include_deprecated=True, scope="global")
         kept = [e for e in entries if e["id"] != entry_id]
-        if len(kept) == len(entries):
-            return False
-        self._save_entries(kept)
-        return True
+        if len(kept) == len(entries): return False
+        self._save_entries(kept); return True
 
-    def record_feedback(self, entry_id: str, delta: int) -> dict[str, Any] | None:
-        entries = self.list_entries(include_deprecated=True)
-        for e in entries:
-            if e["id"] == entry_id:
-                e["feedback"] = int(e.get("feedback", 0)) + int(delta)
-                if e["feedback"] <= -3:
-                    e["status"] = "deprecated"
-                e["updated_at"] = utc_now()
-                self._save_entries(entries)
-                return e
+    def record_feedback(self, entry_id: str, delta: int, project_id: str | None = None) -> dict[str, Any] | None:
+        for sc, pid in ([("project", project_id), ("global", None)] if project_id else [("global", None)]):
+            entries = self.list_entries(include_deprecated=True, project_id=pid, scope=sc)
+            for e in entries:
+                if e["id"] == entry_id:
+                    e["feedback"] = int(e.get("feedback", 0)) + int(delta)
+                    if e["feedback"] <= -3: e["status"] = "deprecated"
+                    e["updated_at"] = utc_now()
+                    if sc == "project" and pid: self._save_project_entries(pid, entries)
+                    else: self._save_entries(entries)
+                    return e
         return None
 
     def recall(self, query: str, viewport: dict[str, Any] | None = None, top_k: int = 4) -> list[dict[str, Any]]:
-        """High-precision Prior Hit Engine: word-boundary trigger/title match only (no raw body or UI-tab noise)."""
+        """High-precision Prior Hit Engine: word-boundary trigger/title match only (Global + Active Project)."""
         q_low = (query or "").strip().lower()
-        if not q_low:
-            return []
-        entries = self.list_entries(include_deprecated=True)
+        if not q_low: return []
+        proj_id = (viewport or {}).get("projectId") or None
+        entries = self.list_entries(include_deprecated=True, project_id=proj_id)
         boosted_domains = VIEW_DOMAIN_BOOST.get((viewport or {}).get("view", ""), set())
         scored: list[tuple[float, list[str], dict[str, Any]]] = []
         for e in entries:
@@ -281,12 +308,12 @@ class MemoryService:
                 e["hit_count"] = int(e.get("hit_count", 0)) + 1
                 e["last_hit_at"] = now
                 hits.append({
-                    "id": e["id"], "domain": e["domain"], "title": e["title"],
+                    "id": e["id"], "scope": e.get("scope", "global"), "domain": e["domain"], "title": e["title"],
                     "content": e["content"], "fix": e.get("fix", ""),
                     "hit_count": e["hit_count"], "feedback": e.get("feedback", 0),
                     "matched_terms": matched, "score": round(sc, 2),
                 })
-            self._save_entries(entries)
+            self._save_mixed_hits(entries, proj_id)
         return hits
 
     async def route_features(
@@ -296,9 +323,10 @@ class MemoryService:
         cc = cfg.consolidator
         if not (cc.enabled and cc.api_key and query.strip()):
             return None
-        entries = self.list_entries(include_deprecated=True)
+        proj_id = (viewport or {}).get("projectId") or None
+        entries = self.list_entries(include_deprecated=True, project_id=proj_id)
         active = [e for e in entries if e.get("status", "active") == "active"]
-        prior_cards = [{"id": e["id"], "domain": e["domain"], "title": e["title"], "triggers": (e.get("triggers") or [])[:6], "content": e.get("content", "")[:140]} for e in active[:24]]
+        prior_cards = [{"id": e["id"], "scope": e.get("scope", "global"), "domain": e["domain"], "title": e["title"], "triggers": (e.get("triggers") or [])[:6], "content": e.get("content", "")[:140]} for e in active[:24]]
         prompt = (
             f"{load_prompt('feature_router', 'Select matching skills and priors as JSON.')}\n\n"
             f"Active View: {(viewport or {}).get('view', 'chat')}\nUser Message: {query.strip()[:600]}\n\n"
@@ -326,12 +354,12 @@ class MemoryService:
                 e["last_hit_at"] = now
                 reason = str(p.get("reason") or "DeepSeek feature match")[:80]
                 hits.append({
-                    "id": e["id"], "domain": e["domain"], "title": e["title"], "content": e["content"],
+                    "id": e["id"], "scope": e.get("scope", "global"), "domain": e["domain"], "title": e["title"], "content": e["content"],
                     "fix": e.get("fix", ""), "hit_count": e["hit_count"], "feedback": e.get("feedback", 0),
                     "matched_terms": [reason], "score": 10.0,
                 })
         if hits:
-            self._save_entries(entries)
+            self._save_mixed_hits(entries, proj_id)
         return r_skills, hits
 
     async def run_sleep_consolidation(self, cfg: AppConfig) -> dict[str, Any]:
@@ -407,8 +435,8 @@ class MemoryService:
             self._sleep_steer_queue.append(txt)
         return len(self._sleep_steer_queue)
 
-    async def stream_sleep_consolidation(self, cfg: AppConfig, user_prompt: str = "", include_radar: bool = True):
-        """Interactive streaming Sleep-Time Summary with live mid-flight prompt steering."""
+    async def stream_sleep_consolidation(self, cfg: AppConfig, user_prompt: str = "", include_radar: bool = True, project_id: str | None = None):
+        """Interactive streaming Sleep-Time Summary with live mid-flight prompt steering and global/project scoping."""
         if self.is_consolidating:
             if user_prompt.strip():
                 n = self.steer_sleep(user_prompt)
@@ -442,23 +470,29 @@ class MemoryService:
                     break
                 label = "DeepSeek applying your live prompt..." if pass_idx > 1 else ("DeepSeek distilling with your guidance..." if steer_history else "DeepSeek distilling chats into durable robotics priors...")
                 yield {"type": "step", "step": "distill", "status": "running", "detail": label}
-                existing = self.list_entries()
-                exist_brief = "\n".join(f"- ({e['domain']}) {e['title']}: {e['content'][:120]}" for e in existing[:40])
+                existing = self.list_entries(project_id=project_id)
+                exist_brief = "\n".join(f"- [{e.get('scope','global')}/{e['domain']}] {e['title']}: {e['content'][:120]}" for e in existing[:40])
+                proj_asset = self.db.get_asset(project_id) if project_id else None
+                proj_ctx = f"{proj_asset['title']} (id={project_id})" if proj_asset else "General Desk (no project selected — save all as global)"
                 steer_block = "\n".join(f"- {s}" for s in steer_history) or "(none)"
                 if can_llm:
                     prompt = (
                         f"{load_prompt('sleep_consolidator')}\n\n{load_prompt('embodied_knowhow')}\n\n"
-                        f"## Existing Memory\n{exist_brief or '(none)'}\n\n## User Live Steering / Focus Instructions\n{steer_block}\n\n"
+                        f"## Active Project\n{proj_ctx}\n\n## Existing Memory\n{exist_brief or '(none)'}\n\n## User Live Steering / Focus Instructions\n{steer_block}\n\n"
                         f"## Previous Bedtime Summary\n{last_summary or '(first pass)'}\n\n## Unconsolidated Transcript\n{transcript or '(none — focus on user steering + existing memory)'}"
                     )
                     parsed = await self._call_cheap_json(cfg, prompt, timeout=90.0)
                     last_summary = str(parsed.get("summary") or last_summary or "Consolidation pass complete.")
                     for dt in (parsed.get("delete_titles") or [])[:6]:
-                        match = next((e for e in self.list_entries() if e["title"].lower() == str(dt).strip().lower()), None)
-                        if match and self.delete_entry(match["id"]):
+                        match = next((e for e in self.list_entries(project_id=project_id) if e["title"].lower() == str(dt).strip().lower()), None)
+                        if match and self.delete_entry(match["id"], project_id=project_id):
                             yield {"type": "prior_deleted", "title": match["title"]}
                     for op in (parsed.get("operations") or [])[:12]:
                         if op.get("title"):
+                            if op.get("scope") == "project" and project_id:
+                                op = {**op, "scope": "project", "project_id": project_id}
+                            else:
+                                op = {**op, "scope": "global", "project_id": ""}
                             saved = self.upsert_entry(op)
                             total_saved += 1
                             yield {"type": "prior", "entry": saved}
@@ -495,11 +529,15 @@ class MemoryService:
         finally:
             self.is_consolidating = False
 
-    def pack_status(self, cfg: AppConfig) -> dict[str, Any]:
+    def pack_status(self, cfg: AppConfig, project_id: str | None = None) -> dict[str, Any]:
         unconsolidated = len(self.db.list_unconsolidated_messages(limit=500))
         return {
             "domains": [{"key": k, "label": v} for k, v in DOMAINS],
-            "entries": self.list_entries(),
+            "entries": self.list_entries(project_id=project_id),
+            "project_id": project_id or "",
+            "project_storage": f".robodesk/projects/{project_id}/memory/" if project_id else ".robodesk/projects/_unscoped/",
+            "global_storage": ".robodesk/memory_pack/",
+            "built_in_knowhow": load_prompt("embodied_knowhow"),
             "manifest": self._load_manifest(),
             "unconsolidated_count": unconsolidated,
             "idle_seconds": int(time.time() - self.last_activity_ts),

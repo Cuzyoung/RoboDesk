@@ -55,15 +55,15 @@ export const api = {
   repoSearch: (repoId: string, q: string) => req<{ matches: Array<{ path: string; line: number; text: string }> }>(`/api/repos/${repoId}/search?q=${encodeURIComponent(q)}`),
   openInEditor: (repoId: string, path: string, line = 1) => req<{ opened: boolean; error?: string }>(`/api/repos/${repoId}/open-editor`, { method: "POST", body: JSON.stringify({ path, line }) }),
   runWorkflow: (workflow: string, target_id: string) => req<any>("/api/workflows/run", { method: "POST", body: JSON.stringify({ workflow, target_id }) }),
-  getMemory: () => req<{ content: string }>("/api/memory"),
+  getMemory: (projectId?: string) => req<{ content: string }>(`/api/memory${projectId ? `?project_id=${encodeURIComponent(projectId)}` : ""}`),
   saveMemory: (content: string) => req<{ content: string }>("/api/memory", { method: "PUT", body: JSON.stringify({ content }) }),
-  getMemoryPack: () => req<any>("/api/memory/pack"),
+  getMemoryPack: (projectId?: string) => req<any>(`/api/memory/pack${projectId ? `?project_id=${encodeURIComponent(projectId)}` : ""}`),
   upsertMemoryEntry: (payload: Record<string, any>) => req<any>("/api/memory/entries", { method: "POST", body: JSON.stringify(payload) }),
-  feedbackMemoryEntry: (id: string, delta: number) => req<any>(`/api/memory/entries/${id}/feedback`, { method: "POST", body: JSON.stringify({ delta }) }),
-  deleteMemoryEntry: (id: string) => req<{ deleted: boolean }>(`/api/memory/entries/${id}`, { method: "DELETE" }),
+  feedbackMemoryEntry: (id: string, delta: number, project_id?: string) => req<any>(`/api/memory/entries/${id}/feedback`, { method: "POST", body: JSON.stringify({ delta, project_id }) }),
+  deleteMemoryEntry: (id: string, projectId?: string) => req<{ deleted: boolean }>(`/api/memory/entries/${id}${projectId ? `?project_id=${encodeURIComponent(projectId)}` : ""}`, { method: "DELETE" }),
   sleepConsolidateNow: () => req<any>("/api/memory/sleep-now", { method: "POST" }),
   steerSleep: (prompt: string) => req<{ queued: boolean; pending: number }>("/api/memory/sleep-steer", { method: "POST", body: JSON.stringify({ prompt }) }),
-  streamSleep: (prompt: string, include_radar: boolean, onEvent: (ev: any) => void, signal?: AbortSignal) => readSse("/api/memory/sleep-stream", { prompt, include_radar }, onEvent, signal),
+  streamSleep: (prompt: string, include_radar: boolean, onEvent: (ev: any) => void, signal?: AbortSignal, project_id?: string) => readSse("/api/memory/sleep-stream", { prompt, include_radar, project_id }, onEvent, signal),
   importMemoryPack: async (file: File) => {
     const res = await fetch("/api/memory/import", { method: "POST", body: await file.arrayBuffer() });
     if (!res.ok) throw new Error(await res.text());

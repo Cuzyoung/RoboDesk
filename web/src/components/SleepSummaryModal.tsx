@@ -3,11 +3,11 @@ import { CheckCircle2, Loader2, Moon, Radar, RefreshCw, Send, Sparkles, Trash2, 
 import { api } from "../api";
 import type { MemoryEntry } from "../types";
 
-interface Props { onClose: () => void; onCompleted: () => void; onOpenMind: () => void; }
+interface Props { projectId?: string; onClose: () => void; onCompleted: () => void; onOpenMind: () => void; }
 type StepState = { status: "idle" | "running" | "done"; detail: string };
 type LogItem = { kind: "steer" | "applied" | "deleted" | "error"; text: string };
 
-export function SleepSummaryModal({ onClose, onCompleted, onOpenMind }: Props) {
+export function SleepSummaryModal({ projectId, onClose, onCompleted, onOpenMind }: Props) {
   const [running, setRunning] = useState(false);
   const [includeRadar, setIncludeRadar] = useState(true);
   const [steps, setSteps] = useState<Record<string, StepState>>({
@@ -44,7 +44,7 @@ export function SleepSummaryModal({ onClose, onCompleted, onOpenMind }: Props) {
         else if (ev.type === "summary") setSummary(ev.text || "");
         else if (ev.type === "error") setLogs((prev) => [...prev, { kind: "error", text: ev.message || "Sleep summary error" }]);
         else if (ev.type === "done") { if (ev.summary) setSummary(ev.summary); onCompleted(); }
-      }, ctrl.signal);
+      }, ctrl.signal, projectId);
     } catch (e: any) {
       if (e?.name !== "AbortError") setLogs((prev) => [...prev, { kind: "error", text: e?.message || "Stream disconnected" }]);
     } finally { setRunning(false); }
@@ -132,7 +132,8 @@ export function SleepSummaryModal({ onClose, onCompleted, onOpenMind }: Props) {
               {priors.map((p) => (
                 <div key={p.id} className="rounded-xl border border-zinc-800 bg-zinc-900/60 p-3">
                   <div className="flex items-center gap-2">
-                    <span className="mono rounded bg-amber-500/15 px-1.5 py-0.5 text-[10px] text-amber-300">{p.domain}</span>
+                    <span className={`mono rounded px-1.5 py-0.5 text-[10px] ${p.scope === "project" ? "bg-sky-500/20 text-sky-300" : "bg-amber-500/15 text-amber-300"}`}>{p.scope === "project" ? "project" : "global"}</span>
+                    <span className="mono rounded bg-zinc-800 px-1.5 py-0.5 text-[10px] text-zinc-300">{p.domain}</span>
                     <span className="text-xs font-semibold text-white">{p.title}</span>
                   </div>
                   <p className="mt-1 text-xs text-zinc-300">{p.content}</p>
