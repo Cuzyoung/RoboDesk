@@ -21,45 +21,47 @@ export function Sidebar({ width, projects, activeProjectId, projectAssets, sessi
   const folderHint = activeProj?.uri?.replace("local://", "") || "";
 
   return (
-    <aside style={{ width }} className="flex h-full shrink-0 flex-col bg-zinc-950">
-      <div className="border-b border-zinc-800 p-3">
+    <aside style={{ width }} className="apple-sidebar flex h-full shrink-0 flex-col">
+      <div className="border-b border-white/[0.06] p-3.5">
         <div className="mb-1.5 flex items-center justify-between px-1">
-          <span className="text-xs font-semibold text-zinc-400">Active Project</span>
-          <button onClick={() => onOpenCreate("project")} className="inline-flex items-center gap-1 rounded px-1.5 py-0.5 text-xs text-sky-400 hover:bg-zinc-800"><FolderPlus className="h-3.5 w-3.5" /> New</button>
+          <span className="text-[10px] font-semibold uppercase tracking-[0.08em] text-[#636366]">Project</span>
+          <button onClick={() => onOpenCreate("project")} className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-medium text-[#0A84FF] transition hover:bg-white/[0.06]"><FolderPlus className="h-3 w-3" /> New</button>
         </div>
         <div className="flex items-center gap-1.5">
-          <select value={activeProjectId || ""} onChange={(e) => onSelectProject(e.target.value)} className="min-w-0 flex-1 rounded-lg border border-zinc-700 bg-zinc-900 px-2.5 py-2 text-sm font-semibold text-white focus:border-sky-500 focus:outline-none">
-            {projects.length === 0 && <option value="">(No projects yet)</option>}
-            {projects.map((p) => <option key={p.id} value={p.id}>📁 {isDemoAsset(p) && !p.title.includes("Demo") ? `[Demo] ${p.title}` : p.title}</option>)}
+          <select value={activeProjectId || ""} onChange={(e) => onSelectProject(e.target.value)} className="min-w-0 flex-1 rounded-xl border border-white/[0.08] bg-white/[0.05] px-2.5 py-2 text-xs font-medium text-[#F5F5F7] transition hover:bg-white/[0.08] focus:border-[#0A84FF] focus:outline-none">
+            {projects.length === 0 && <option value="" className="bg-[#16161a]">(No projects yet)</option>}
+            {projects.map((p) => <option key={p.id} value={p.id} className="bg-[#16161a]">{isDemoAsset(p) && !p.title.includes("Demo") ? `[Demo] ${p.title}` : p.title}</option>)}
           </select>
           {activeProj && (
-            <button onClick={() => onDeleteAsset(activeProj)} title="Remove project from desk (local folder stays intact)" className="rounded-lg border border-zinc-800 p-2 text-zinc-400 hover:border-rose-500/40 hover:text-rose-400"><Trash2 className="h-4 w-4" /></button>
+            <button onClick={() => onDeleteAsset(activeProj)} title="Remove project from desk (local folder stays intact)" className="apple-btn rounded-xl p-2 text-[#98989D] hover:text-rose-400"><Trash2 className="h-3.5 w-3.5" /></button>
           )}
         </div>
-        {folderHint && <div className="mono mt-1.5 truncate px-1 text-xs text-zinc-500" title={folderHint}>{folderHint}</div>}
+        {folderHint && <div className="mono mt-1.5 truncate px-1 text-[11px] text-[#636366]" title={folderHint}>{folderHint}</div>}
       </div>
 
-      <div className="p-3 pb-2">
-        <button onClick={onNewSession} className="flex w-full items-center justify-center gap-2 rounded-xl bg-sky-500 px-3 py-2 text-sm font-semibold text-zinc-950 hover:bg-sky-400"><MessageSquarePlus className="h-4 w-4" /> New Chat</button>
+      <div className="p-3.5 pb-2.5">
+        <button onClick={onNewSession} className="apple-cta flex w-full items-center justify-center gap-2 rounded-full px-3.5 py-2 text-xs font-semibold">
+          <MessageSquarePlus className="h-3.5 w-3.5" /> New Chat
+        </button>
       </div>
 
-      <div className="flex-1 space-y-4 overflow-y-auto px-3 pb-4">
+      <div className="flex-1 space-y-5 overflow-y-auto px-3 pb-4">
         <div>
-          <div className="mb-1 flex items-center gap-1.5 px-1 text-xs font-semibold text-zinc-400"><MessagesSquare className="h-3.5 w-3.5" /> Chats ({sessions.length})</div>
+          <div className="mb-1.5 flex items-center gap-1.5 px-2 text-[10px] font-semibold uppercase tracking-[0.08em] text-[#636366]"><MessagesSquare className="h-3 w-3" /> Chats ({sessions.length})</div>
           <div className="space-y-0.5">
             {sessions.slice(0, 12).map((s) => (
-              <div key={s.id} className={`group flex items-center justify-between rounded-lg px-2.5 py-1.5 ${s.id === activeSessionId ? "bg-sky-500/15 text-sky-200" : "text-zinc-300 hover:bg-zinc-900"}`}>
-                <button onClick={() => onSelectSession(s.id)} className="min-w-0 flex-1 truncate text-left text-sm">{s.title}</button>
-                <button onClick={() => onDeleteSession(s.id)} title="Delete chat history (keeps local files and long-term memory)" className="ml-1 rounded p-1 text-zinc-500 opacity-50 transition hover:text-rose-400 group-hover:opacity-100"><Trash2 className="h-3.5 w-3.5" /></button>
+              <div key={s.id} className={`group flex items-center justify-between rounded-xl px-2.5 py-1.5 transition ${s.id === activeSessionId ? "bg-white/[0.1] text-[#F5F5F7] shadow-[inset_0_1px_0_rgba(255,255,255,0.1)]" : "text-[#98989D] hover:bg-white/[0.05] hover:text-[#F5F5F7]"}`}>
+                <button onClick={() => onSelectSession(s.id)} className="min-w-0 flex-1 truncate text-left text-[13px]">{s.title}</button>
+                <button onClick={() => onDeleteSession(s.id)} title="Delete chat history (keeps local files and memory)" className="ml-1 rounded-full p-1 text-[#636366] opacity-0 transition hover:text-rose-400 group-hover:opacity-100"><Trash2 className="h-3 w-3" /></button>
               </div>
             ))}
           </div>
         </div>
 
-        <div className="border-t border-zinc-800/80 pt-3">
-          <div className="mb-2.5 flex items-center justify-between px-1">
-            <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-zinc-400"><Folder className="h-3.5 w-3.5 text-sky-400" /> Project Desk</span>
-            {hasDemo && <button onClick={onClearDemo} className="rounded bg-amber-500/15 px-1.5 py-0.5 text-[11px] font-medium text-amber-300 hover:bg-amber-500/25">Clear Demo</button>}
+        <div className="border-t border-white/[0.06] pt-3.5">
+          <div className="mb-2.5 flex items-center justify-between px-2">
+            <span className="inline-flex items-center gap-1.5 text-[10px] font-semibold uppercase tracking-[0.08em] text-[#636366]"><Folder className="h-3 w-3 text-[#0A84FF]" /> Desk</span>
+            {hasDemo && <button onClick={onClearDemo} className="rounded-full bg-amber-500/15 px-2 py-0.5 text-[10px] font-medium text-amber-300 hover:bg-amber-500/25">Clear Demo</button>}
           </div>
           <div className="space-y-3">
             <FolderGroup title="Datasets" icon={Database} items={byKind("dataset")} activeId={viewport.view === "data" ? viewport.datasetId : undefined} unmountOnly onHeaderClick={() => onNavigate({ view: "data" })} onAdd={() => onOpenCreate("dataset")} onSelect={(a) => onNavigate({ view: "data", datasetId: a.id, episodeId: undefined })} onDelete={onDeleteAsset} />
@@ -71,14 +73,14 @@ export function Sidebar({ width, projects, activeProjectId, projectAssets, sessi
         </div>
       </div>
 
-      <div className="space-y-1.5 border-t border-zinc-800 p-2.5">
-        <button onClick={onToggleTerminal} className={`flex w-full items-center justify-between rounded-xl border px-3 py-2 text-xs font-medium ${terminalOpen ? "border-sky-500/50 bg-sky-500/15 text-sky-200" : "border-zinc-800 bg-zinc-900 text-zinc-200 hover:border-zinc-700"}`}>
-          <span className="inline-flex items-center gap-2"><TerminalSquare className="h-4 w-4 text-sky-400" /> Terminal</span>
-          <kbd className="mono text-[10px] text-zinc-400">Ctrl+`</kbd>
+      <div className="space-y-1.5 border-t border-white/[0.06] p-3">
+        <button onClick={onToggleTerminal} className={`apple-btn flex w-full items-center justify-between rounded-xl px-3 py-2 text-xs font-medium ${terminalOpen ? "border-[#0A84FF]/45 bg-[#0A84FF]/15 text-[#64D2FF]" : "text-[#D1D1D6]"}`}>
+          <span className="inline-flex items-center gap-2"><TerminalSquare className="h-3.5 w-3.5 text-[#0A84FF]" /> Terminal</span>
+          <kbd className="mono text-[10px] text-[#636366]">Ctrl+`</kbd>
         </button>
-        <button onClick={onOpenSettings} className="flex w-full items-center justify-between rounded-xl border border-zinc-800 bg-zinc-900 px-3 py-2 text-xs text-zinc-200 hover:border-zinc-700">
-          <span className="inline-flex min-w-0 items-center gap-2 truncate"><span className={`h-2 w-2 shrink-0 rounded-full ${codexReady ? "bg-emerald-400" : "bg-amber-400"}`} /><span className="truncate">{providerBadge}</span></span>
-          <Settings className="h-4 w-4 shrink-0 text-zinc-400" />
+        <button onClick={onOpenSettings} className="apple-btn flex w-full items-center justify-between rounded-xl px-3 py-2 text-xs text-[#D1D1D6]">
+          <span className="inline-flex min-w-0 items-center gap-2 truncate"><span className={`h-2 w-2 shrink-0 rounded-full ${codexReady ? "bg-emerald-400 shadow-[0_0_8px_rgba(52,211,153,0.7)]" : "bg-amber-400"}`} /><span className="truncate">{providerBadge}</span></span>
+          <Settings className="h-3.5 w-3.5 shrink-0 text-[#636366]" />
         </button>
       </div>
     </aside>
@@ -88,18 +90,18 @@ export function Sidebar({ width, projects, activeProjectId, projectAssets, sessi
 function FolderGroup({ title, icon: Icon, items, activeId, unmountOnly, onHeaderClick, onAdd, onSelect, onDelete }: { title: string; icon: any; items: Asset[]; activeId?: string; unmountOnly?: boolean; onHeaderClick?: () => void; onAdd?: () => void; onSelect: (a: Asset) => void; onDelete: (a: Asset) => void; }) {
   return (
     <div>
-      <div className="mb-1 flex items-center justify-between px-1">
-        <button type="button" onClick={onHeaderClick} className="inline-flex items-center gap-1.5 text-xs font-medium text-zinc-400 hover:text-sky-300"><Icon className="h-3.5 w-3.5" /> {title} ({items.length})</button>
-        {onAdd && <button onClick={onAdd} className="inline-flex items-center gap-0.5 rounded px-1.5 py-0.5 text-xs text-sky-400 hover:bg-zinc-800"><Plus className="h-3.5 w-3.5" /> Add</button>}
+      <div className="mb-1 flex items-center justify-between px-2">
+        <button type="button" onClick={onHeaderClick} className="inline-flex items-center gap-1.5 text-[11px] font-medium text-[#98989D] transition hover:text-[#F5F5F7]"><Icon className="h-3.5 w-3.5" /> {title} <span className="text-[#636366]">{items.length}</span></button>
+        {onAdd && <button onClick={onAdd} className="inline-flex items-center gap-0.5 rounded-full px-1.5 py-0.5 text-[11px] text-[#0A84FF] transition hover:bg-white/[0.06]"><Plus className="h-3 w-3" /> Add</button>}
       </div>
       <div className="space-y-0.5">
         {items.slice(0, 8).map((a) => (
-          <div key={a.id} className={`group flex items-center justify-between rounded-lg px-2 py-1 ${activeId === a.id ? "bg-zinc-800 text-white" : "text-zinc-300 hover:bg-zinc-900"}`}>
-            <button onClick={() => onSelect(a)} title={a.uri?.replace("local://", "") || a.title} className="flex min-w-0 flex-1 items-center gap-1.5 text-left text-sm">
-              {isDemoAsset(a) && <span className="shrink-0 rounded bg-amber-500/20 px-1 py-0.5 text-[10px] font-medium text-amber-300">Demo</span>}
+          <div key={a.id} className={`group flex items-center justify-between rounded-xl px-2.5 py-1.5 transition ${activeId === a.id ? "bg-white/[0.1] text-[#F5F5F7]" : "text-[#98989D] hover:bg-white/[0.05] hover:text-[#F5F5F7]"}`}>
+            <button onClick={() => onSelect(a)} title={a.uri?.replace("local://", "") || a.title} className="flex min-w-0 flex-1 items-center gap-1.5 text-left text-[13px]">
+              {isDemoAsset(a) && <span className="shrink-0 rounded-full bg-amber-500/20 px-1.5 py-0.5 text-[9px] font-medium text-amber-300">Demo</span>}
               <span className="truncate">{a.title}</span>
             </button>
-            <button onClick={() => onDelete(a)} title={unmountOnly ? "Remove from desk (local files will not be deleted)" : "Delete generated file under .robodesk/projects/"} className="ml-1 rounded p-1 text-zinc-500 opacity-45 hover:text-rose-400 group-hover:opacity-100">{unmountOnly ? <X className="h-3.5 w-3.5" /> : <Trash2 className="h-3.5 w-3.5" />}</button>
+            <button onClick={() => onDelete(a)} title={unmountOnly ? "Remove from desk (local files stay intact)" : "Delete generated file"} className="ml-1 rounded-full p-1 text-[#636366] opacity-0 transition hover:text-rose-400 group-hover:opacity-100">{unmountOnly ? <X className="h-3 w-3" /> : <Trash2 className="h-3 w-3" />}</button>
           </div>
         ))}
       </div>

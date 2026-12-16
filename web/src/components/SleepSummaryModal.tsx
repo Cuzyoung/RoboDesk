@@ -72,23 +72,23 @@ export function SleepSummaryModal({ onClose, onCompleted, onOpenMind }: Props) {
   const stepIcon = (st: StepState["status"]) => st === "running" ? <Loader2 className="h-4 w-4 shrink-0 animate-spin text-amber-400" /> : st === "done" ? <CheckCircle2 className="h-4 w-4 shrink-0 text-emerald-400" /> : <span className="h-4 w-4 shrink-0 rounded-full border border-zinc-700" />;
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4 backdrop-blur-xs">
-      <div className="flex max-h-[88vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl border border-zinc-800 bg-zinc-950 shadow-2xl">
-        <div className="flex items-center justify-between border-b border-zinc-800 px-5 py-3.5">
+    <div onClick={onClose} className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4 backdrop-blur-sm">
+      <div onClick={(e) => e.stopPropagation()} className="apple-modal flex max-h-[88vh] w-full max-w-2xl flex-col overflow-hidden rounded-2xl">
+        <div className="flex items-center justify-between border-b border-white/[0.07] px-5 py-3.5">
           <div className="flex items-center gap-2.5">
-            <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-amber-500/15 text-amber-300"><Moon className="h-4 w-4" /></div>
+            <div className="flex h-8 w-8 items-center justify-center rounded-full bg-amber-400/15 text-amber-300"><Moon className="h-4 w-4" /></div>
             <div>
-              <h2 className="text-sm font-semibold text-white">Sleep-Time Summary</h2>
-              <p className="text-[11px] text-zinc-400">DeepSeek live bedtime consolidation · steer anytime with a prompt</p>
+              <h2 className="text-sm font-semibold tracking-tight text-[#F5F5F7]">Sleep-Time Summary</h2>
+              <p className="text-[11px] text-[#98989D]">DeepSeek live bedtime consolidation · steer anytime with a prompt</p>
             </div>
           </div>
           <div className="flex items-center gap-2">
-            <label className="flex cursor-pointer items-center gap-1.5 rounded-lg border border-zinc-800 bg-zinc-900 px-2.5 py-1 text-[11px] text-zinc-300">
+            <label className="apple-btn flex cursor-pointer items-center gap-1.5 rounded-full px-3 py-1 text-[11px] text-[#D1D1D6]">
               <input type="checkbox" checked={includeRadar} onChange={(e) => setIncludeRadar(e.target.checked)} disabled={running} />
-              <Radar className="h-3 w-3 text-sky-400" /> arXiv Radar
+              <Radar className="h-3 w-3 text-[#64D2FF]" /> arXiv Radar
             </label>
-            <button onClick={() => runStream("", includeRadar, true)} disabled={running} title="Re-run full bedtime summary" className="rounded-lg border border-zinc-800 bg-zinc-900 p-1.5 text-zinc-300 hover:text-white disabled:opacity-40"><RefreshCw className={`h-3.5 w-3.5 ${running ? "animate-spin" : ""}`} /></button>
-            <button onClick={onClose} className="rounded-lg p-1.5 text-zinc-400 hover:bg-zinc-900 hover:text-white"><X className="h-4 w-4" /></button>
+            <button onClick={() => runStream("", includeRadar, true)} disabled={running} title="Re-run full bedtime summary" className="apple-btn rounded-full p-1.5 text-[#D1D1D6] disabled:opacity-40"><RefreshCw className={`h-3.5 w-3.5 ${running ? "animate-spin" : ""}`} /></button>
+            <button onClick={onClose} className="apple-btn rounded-full p-1.5 text-[#98989D] hover:text-white"><X className="h-3.5 w-3.5" /></button>
           </div>
         </div>
 

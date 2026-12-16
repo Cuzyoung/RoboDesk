@@ -1,5 +1,5 @@
-import { useCallback, useEffect, useState } from "react";
-import { ArrowUp, Brain, Code2, Database, File, FileText, Folder, MessageSquare, Network, Search, Settings, X } from "lucide-react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { ArrowUp, Brain, Code2, Database, File, FileText, Folder, MessageSquare, Moon, Network, Search, Settings, X } from "lucide-react";
 import { api } from "./api";
 import { AgentPanel } from "./components/AgentPanel";
 import { SleepSummaryModal } from "./components/SleepSummaryModal";
@@ -13,10 +13,33 @@ import { TerminalDrawer } from "./components/TerminalDrawer";
 import type { Asset, FsBrowseResult, PublicConfig, SkillInfo, UIAction, ViewKind, ViewportContext } from "./types";
 
 const TOP_TABS: Array<{ id: ViewKind; label: string; icon: any }> = [
-  { id: "chat", label: "Chat", icon: MessageSquare }, { id: "mindmap", label: "Mind Map", icon: Network },
-  { id: "data", label: "Datasets", icon: Database }, { id: "papers", label: "Papers", icon: FileText },
-  { id: "code", label: "Code", icon: Code2 }, { id: "mind", label: "Priors & Pitfalls", icon: Brain },
+  { id: "chat", label: "Chat", icon: MessageSquare }, { id: "mindmap", label: "Map", icon: Network },
+  { id: "data", label: "Data", icon: Database }, { id: "papers", label: "Papers", icon: FileText },
+  { id: "code", label: "Code", icon: Code2 }, { id: "mind", label: "Mind", icon: Brain },
 ];
+
+function SegmentedNav({ active, onChange }: { active: ViewKind; onChange: (v: ViewKind) => void }) {
+  const refs = useRef<Record<string, HTMLButtonElement | null>>({});
+  const [thumb, setThumb] = useState({ left: 0, width: 0 });
+  useLayoutEffect(() => {
+    const el = refs.current[active];
+    if (el) setThumb({ left: el.offsetLeft, width: el.offsetWidth });
+  }, [active]);
+  return (
+    <nav className="apple-seg-track relative flex items-center rounded-full p-1">
+      {thumb.width > 0 && <span aria-hidden className="apple-seg-thumb pointer-events-none absolute bottom-1 top-1 rounded-full" style={{ transform: `translateX(${thumb.left - 4}px)`, width: thumb.width }} />}
+      {TOP_TABS.map((t) => {
+        const Icon = t.icon, isAct = active === t.id;
+        return (
+          <button key={t.id} ref={(el) => { refs.current[t.id] = el; }} onClick={() => onChange(t.id)}
+            className={`relative z-10 inline-flex items-center gap-1.5 rounded-full px-3.5 py-1 text-xs font-medium transition-colors duration-200 ${isAct ? "text-[#F5F5F7]" : "text-[#98989D] hover:text-[#F5F5F7]"}`}>
+            <Icon className="h-3.5 w-3.5" /> {t.label}
+          </button>
+        );
+      })}
+    </nav>
+  );
+}
 
 function ResizeHandle({ onDrag, dir = "col" }: { onDrag: (delta: number) => void; dir?: "col" | "row" }) {
   const start = (e: React.MouseEvent) => {
@@ -27,7 +50,7 @@ function ResizeHandle({ onDrag, dir = "col" }: { onDrag: (delta: number) => void
     document.body.style.cursor = dir === "col" ? "col-resize" : "row-resize";
     window.addEventListener("mousemove", onMove); window.addEventListener("mouseup", onUp);
   };
-  return <div onMouseDown={start} title={dir === "col" ? "Drag to resize panel" : "Drag to resize terminal"} className={dir === "col" ? "z-20 w-1.5 shrink-0 cursor-col-resize bg-zinc-800/80 transition hover:bg-sky-500" : "z-20 h-1.5 shrink-0 cursor-row-resize bg-zinc-800/80 transition hover:bg-sky-500"} />;
+  return <div onMouseDown={start} title={dir === "col" ? "Drag to resize panel" : "Drag to resize terminal"} className={dir === "col" ? "z-20 w-[3px] shrink-0 cursor-col-resize bg-transparent transition hover:bg-[#0A84FF]/60" : "z-20 h-[3px] shrink-0 cursor-row-resize bg-transparent transition hover:bg-[#0A84FF]/60"} />;
 }
 
 export default function App() {
@@ -221,60 +244,39 @@ export default function App() {
   const deskOpen = viewport.view !== "chat";
 
   return (
-    <div className="flex h-screen w-screen flex-col overflow-hidden bg-zinc-950 text-zinc-100">
-      {/* Global Discoverable Top Workbench Bar */}
-      <header className="flex h-12 shrink-0 items-center justify-between border-b border-zinc-800 bg-zinc-950 px-4">
+    <div className="apple-canvas flex h-screen w-screen flex-col overflow-hidden text-[#F5F5F7]">
+      <header className="apple-glass-bar z-30 flex h-[52px] shrink-0 items-center justify-between px-5">
         <div className="flex items-center gap-2.5">
           <svg viewBox="0 0 112 106" className="h-6 w-6 shrink-0" fill="none" aria-hidden="true">
-            <rect x="10" y="38" width="16" height="30" rx="8" fill="#1D4ED8" />
-            <rect x="86" y="38" width="16" height="30" rx="8" fill="#1D4ED8" />
-            <path d="M56 14 C31 14 18 29 18 51 C18 75 28 90 56 90 C84 90 94 75 94 51 C94 29 81 14 56 14 Z" fill="#1D4ED8" />
-            <rect x="27" y="37" width="58" height="32" rx="16" fill="#0B1324" />
-            <rect x="39" y="45" width="10" height="16" rx="5" fill="#38BDF8" />
-            <rect x="63" y="45" width="10" height="16" rx="5" fill="#38BDF8" />
+            <rect x="10" y="38" width="16" height="30" rx="8" fill="#0A84FF" />
+            <rect x="86" y="38" width="16" height="30" rx="8" fill="#0A84FF" />
+            <path d="M56 14 C31 14 18 29 18 51 C18 75 28 90 56 90 C84 90 94 75 94 51 C94 29 81 14 56 14 Z" fill="#0A84FF" />
+            <rect x="27" y="37" width="58" height="32" rx="16" fill="#090D16" />
+            <rect x="39" y="45" width="10" height="16" rx="5" fill="#64D2FF" />
+            <rect x="63" y="45" width="10" height="16" rx="5" fill="#64D2FF" />
           </svg>
-          <span className="text-base font-bold tracking-tight text-[#F5F5F7]">RoboDesk</span>
-          <span className="text-zinc-700">/</span>
-          <span className="max-w-[200px] truncate text-sm font-medium text-sky-300">
-            {activeProj?.title || "Workspace"}
-          </span>
+          <span className="text-[15px] font-semibold tracking-[-0.02em] text-[#F5F5F7]">RoboDesk</span>
+          {activeProj && (
+            <>
+              <span className="text-white/15">/</span>
+              <span className="max-w-[180px] truncate text-xs font-medium text-[#98989D]">{activeProj.title}</span>
+            </>
+          )}
         </div>
 
-        <nav className="flex items-center gap-1 rounded-xl border border-zinc-800 bg-zinc-900/70 p-1">
-          {TOP_TABS.map((t) => {
-            const Icon = t.icon;
-            const active = viewport.view === t.id;
-            return (
-              <button
-                key={t.id}
-                onClick={() => updateViewport({ view: t.id })}
-                className={`inline-flex items-center gap-1.5 rounded-lg px-3 py-1 text-xs font-medium transition ${
-                  active ? "bg-sky-500/20 text-sky-200" : "text-zinc-300 hover:bg-zinc-800 hover:text-white"
-                }`}
-              >
-                <Icon className="h-3.5 w-3.5" /> {t.label}
-              </button>
-            );
-          })}
-        </nav>
+        <SegmentedNav active={viewport.view} onChange={(view) => updateViewport({ view })} />
 
         <div className="flex items-center gap-2">
-          <div className="inline-flex items-center rounded-lg border border-zinc-800 bg-zinc-900 text-xs text-zinc-300" title="Shortcut: Ctrl + / - / 0 to scale font size">
-            <button onClick={() => setFontPx((p) => Math.max(12, p - 1))} className="px-2 py-1 hover:text-white">A-</button>
-            <button onClick={() => setFontPx(16)} className="mono border-x border-zinc-800 px-1.5 py-1 text-zinc-400 hover:text-white">{fontPx}</button>
-            <button onClick={() => setFontPx((p) => Math.min(22, p + 1))} className="px-2 py-1 hover:text-white">A+</button>
-          </div>
-          <button
-            onClick={() => setSearchOpen(true)}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-800 bg-zinc-900 px-2.5 py-1 text-xs text-zinc-300 hover:border-zinc-700"
-          >
-            <Search className="h-3.5 w-3.5" /> Search <kbd className="mono text-zinc-500">⌘K</kbd>
+          <button onClick={() => setSearchOpen(true)} title="Spotlight Search (⌘K)" className="apple-btn inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs text-[#D1D1D6]">
+            <Search className="h-3.5 w-3.5 text-[#98989D]" />
+            <span className="hidden sm:inline">Search</span>
+            <kbd className="mono text-[10px] text-[#636366]">⌘K</kbd>
           </button>
-          <button
-            onClick={() => setSettingsOpen(true)}
-            className="inline-flex items-center gap-1.5 rounded-lg border border-zinc-800 bg-zinc-900 px-2.5 py-1 text-xs text-zinc-200 hover:border-sky-500/50"
-          >
-            <Settings className="h-3.5 w-3.5" /> Settings
+          <button onClick={() => setSleepOpen(true)} title="Bedtime DeepSeek Sleep-Time Summary" className="apple-sleep-aura inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium text-amber-100">
+            <Moon className="h-3.5 w-3.5 text-amber-300" /> Sleep
+          </button>
+          <button onClick={() => setSettingsOpen(true)} title="Settings (Font: Ctrl + / -)" className="apple-btn flex h-8 w-8 items-center justify-center rounded-full text-[#D1D1D6]">
+            <Settings className="h-3.5 w-3.5" />
           </button>
         </div>
       </header>
@@ -475,21 +477,22 @@ export default function App() {
       </div>
 
       {curatorNote && (
-        <div className="fixed bottom-4 right-5 z-40 flex items-center gap-2 rounded-xl border border-sky-500/40 bg-zinc-900/95 px-3.5 py-2 text-xs text-sky-200 shadow-xl">
-          <span>✨ Desk Curator: {curatorNote.summary}</span>
-          <button onClick={() => setCuratorNote(null)} className="text-zinc-400 hover:text-white"><X className="h-3.5 w-3.5" /></button>
+        <div className="apple-modal fixed bottom-5 right-5 z-40 flex items-center gap-2.5 rounded-full px-4 py-2 text-xs text-[#F5F5F7]">
+          <span className="h-2 w-2 rounded-full bg-[#0A84FF]" />
+          <span>{curatorNote.summary}</span>
+          <button onClick={() => setCuratorNote(null)} className="text-[#98989D] hover:text-white"><X className="h-3.5 w-3.5" /></button>
         </div>
       )}
 
       {searchOpen && (
-        <div className="fixed inset-0 z-50 flex items-start justify-center bg-black/65 pt-20">
-          <div className="w-full max-w-xl rounded-2xl border border-zinc-700 bg-zinc-900 shadow-2xl">
-            <input autoFocus value={searchQ} onChange={(e) => setSearchQ(e.target.value)} placeholder="Search projects, datasets, papers, repos, notes, or artifacts..." className="w-full border-b border-zinc-800 bg-transparent px-5 py-4 text-base text-zinc-100 focus:outline-none" />
-            <div className="max-h-96 overflow-y-auto p-2.5">
+        <div onClick={() => setSearchOpen(false)} className="fixed inset-0 z-50 flex items-start justify-center bg-black/60 pt-24 backdrop-blur-sm">
+          <div onClick={(e) => e.stopPropagation()} className="apple-modal w-full max-w-xl overflow-hidden rounded-2xl">
+            <input autoFocus value={searchQ} onChange={(e) => setSearchQ(e.target.value)} placeholder="Search projects, datasets, papers, repos, or notes..." className="w-full border-b border-white/10 bg-transparent px-5 py-4 text-base text-[#F5F5F7] placeholder:text-[#636366] focus:outline-none" />
+            <div className="max-h-96 overflow-y-auto p-2">
               {searchHits.map((a) => (
-                <button key={a.id} onClick={() => openAsset(a)} className="flex w-full items-center justify-between rounded-xl px-3.5 py-2.5 text-left hover:bg-zinc-800">
-                  <div className="min-w-0"><div className="truncate text-sm font-medium text-zinc-100">{a.title}</div><div className="truncate text-xs text-zinc-400">{a.summary}</div></div>
-                  <span className="mono ml-3 rounded bg-zinc-800 px-2 py-0.5 text-xs uppercase text-sky-300">{a.kind}</span>
+                <button key={a.id} onClick={() => openAsset(a)} className="flex w-full items-center justify-between rounded-xl px-3.5 py-2.5 text-left transition hover:bg-white/[0.07]">
+                  <div className="min-w-0"><div className="truncate text-sm font-medium text-[#F5F5F7]">{a.title}</div><div className="truncate text-xs text-[#98989D]">{a.summary}</div></div>
+                  <span className="mono ml-3 rounded-full bg-white/[0.08] px-2.5 py-0.5 text-[10px] uppercase text-[#64D2FF]">{a.kind}</span>
                 </button>
               ))}
             </div>
@@ -498,17 +501,17 @@ export default function App() {
       )}
 
       {createKind && <CreateAssetModal kind={createKind} projectId={activeProjectId} onClose={() => setCreateKind(null)} onCreated={async (asset) => { setCreateKind(null); await refreshAll(asset.kind === "project" ? asset.id : activeProjectId); openAsset(asset); }} />}
-      {settingsOpen && config && <SettingsModal config={config} skills={skills} onClose={() => setSettingsOpen(false)} onSaved={(updated) => { setConfig(updated); setSettingsOpen(false); }} />}
+      {settingsOpen && config && <SettingsModal config={config} skills={skills} fontPx={fontPx} setFontPx={setFontPx} onClose={() => setSettingsOpen(false)} onSaved={(updated) => { setConfig(updated); setSettingsOpen(false); }} />}
       {sleepOpen && <SleepSummaryModal onClose={() => setSleepOpen(false)} onCompleted={() => refreshAll(activeProjectId)} onOpenMind={() => updateViewport({ view: "mind" })} />}
 
       {activeArtifact && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-6">
-          <div className="flex max-h-[85vh] w-full max-w-3xl flex-col rounded-2xl border border-zinc-700 bg-zinc-900">
-            <div className="flex items-center justify-between border-b border-zinc-800 px-5 py-4">
-              <div><h3 className="text-base font-semibold text-white">{activeArtifact.title}</h3><p className="text-sm text-zinc-400">{activeArtifact.summary}</p></div>
-              <button onClick={() => setActiveArtifact(null)} className="text-zinc-400 hover:text-white"><X className="h-5 w-5" /></button>
+        <div onClick={() => setActiveArtifact(null)} className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-6 backdrop-blur-sm">
+          <div onClick={(e) => e.stopPropagation()} className="apple-modal flex max-h-[85vh] w-full max-w-3xl flex-col overflow-hidden rounded-2xl">
+            <div className="flex items-center justify-between border-b border-white/10 px-5 py-4">
+              <div><h3 className="text-base font-semibold text-[#F5F5F7]">{activeArtifact.title}</h3><p className="text-xs text-[#98989D]">{activeArtifact.summary}</p></div>
+              <button onClick={() => setActiveArtifact(null)} className="apple-btn rounded-full p-1.5 text-[#98989D] hover:text-white"><X className="h-4 w-4" /></button>
             </div>
-            <pre className="mono flex-1 overflow-auto whitespace-pre-wrap p-5 text-sm leading-relaxed text-zinc-100">{activeArtifact.body}</pre>
+            <pre className="mono flex-1 overflow-auto whitespace-pre-wrap p-5 text-sm leading-relaxed text-[#E5E5EA]">{activeArtifact.body}</pre>
           </div>
         </div>
       )}
@@ -519,85 +522,63 @@ export default function App() {
 const KIND_LABELS = { project: "New Research Project (optional local root folder)", dataset: "Mount Dataset / Media Folder", paper: "Mount Paper (PDF, Markdown, or Overleaf Folder)", repo: "Mount Local Code Repository", note: "New Note / Mind Map" };
 
 function CreateAssetModal({ kind, projectId, onClose, onCreated }: { kind: "project" | "dataset" | "paper" | "repo" | "note"; projectId?: string; onClose: () => void; onCreated: (a: Asset) => void }) {
-  const [title, setTitle] = useState("");
-  const [path, setPath] = useState("");
-  const [summary, setSummary] = useState("");
-  const [error, setError] = useState("");
+  const [title, setTitle] = useState(""), [path, setPath] = useState(""), [summary, setSummary] = useState(""), [error, setError] = useState("");
   const [fs, setFs] = useState<FsBrowseResult | null>(null);
-
-  const loadDir = useCallback((dir?: string) => {
-    if (kind === "note") return;
-    api.browseFs(dir, kind === "paper" ? "file" : "dir").then((res) => { setFs(res); setPath(res.current); });
-  }, [kind]);
-
+  const loadDir = useCallback((dir?: string) => { if (kind !== "note") api.browseFs(dir, kind === "paper" ? "file" : "dir").then((res) => { setFs(res); setPath(res.current); }); }, [kind]);
   useEffect(() => { loadDir(); }, [loadDir]);
-
   const submit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setError("");
-    try {
-      const a = await api.createAsset({ kind, project_id: kind === "project" ? undefined : projectId, title: title.trim() || path.split("/").pop() || `New ${kind}`, path: path.trim() || undefined, summary, body: kind === "note" ? summary : "" });
-      onCreated(a);
-    } catch (err: any) {
-      setError(err.message);
-    }
+    e.preventDefault(); setError("");
+    try { onCreated(await api.createAsset({ kind, project_id: kind === "project" ? undefined : projectId, title: title.trim() || path.split("/").pop() || `New ${kind}`, path: path.trim() || undefined, summary, body: kind === "note" ? summary : "" })); }
+    catch (err: any) { setError(err.message); }
   };
+  const inp = "w-full rounded-xl border border-white/10 bg-black/40 px-3.5 py-2 text-xs text-[#F5F5F7] focus:border-[#0A84FF] focus:outline-none";
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
-      <form onSubmit={submit} className="w-full max-w-2xl space-y-4 rounded-2xl border border-zinc-700 bg-zinc-900 p-6">
+    <div onClick={onClose} className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4 backdrop-blur-sm">
+      <form onClick={(e) => e.stopPropagation()} onSubmit={submit} className="apple-modal w-full max-w-2xl space-y-4 rounded-2xl p-6">
         <div className="flex items-center justify-between">
-          <h3 className="text-base font-semibold text-white">{KIND_LABELS[kind]}</h3>
-          <button type="button" onClick={onClose} className="text-zinc-400 hover:text-white"><X className="h-5 w-5" /></button>
+          <h3 className="text-base font-semibold tracking-tight text-[#F5F5F7]">{KIND_LABELS[kind]}</h3>
+          <button type="button" onClick={onClose} className="apple-btn rounded-full p-1.5 text-[#98989D] hover:text-white"><X className="h-4 w-4" /></button>
         </div>
-
         {kind !== "note" && fs && (
-          <div className="space-y-2 rounded-xl border border-zinc-800 bg-zinc-950 p-3.5">
-            <div className="flex flex-wrap items-center gap-2">
-              {fs.shortcuts.map((s) => (
-                <button key={s.path} type="button" onClick={() => loadDir(s.path)} className="rounded-md bg-zinc-800 px-2.5 py-1 text-xs text-zinc-200 hover:bg-zinc-700">{s.label}</button>
-              ))}
-              {fs.parent && (
-                <button type="button" onClick={() => loadDir(fs.parent!)} className="inline-flex items-center gap-1 rounded-md border border-zinc-700 px-2.5 py-1 text-xs text-zinc-200 hover:bg-zinc-800">
-                  <ArrowUp className="h-3.5 w-3.5" /> Up
-                </button>
-              )}
+          <div className="space-y-2 rounded-xl border border-white/[0.08] bg-black/40 p-3.5">
+            <div className="flex flex-wrap items-center gap-1.5">
+              {fs.shortcuts.map((s) => <button key={s.path} type="button" onClick={() => loadDir(s.path)} className="apple-btn rounded-full px-2.5 py-1 text-[11px] text-[#D1D1D6]">{s.label}</button>)}
+              {fs.parent && <button type="button" onClick={() => loadDir(fs.parent!)} className="apple-btn inline-flex items-center gap-1 rounded-full px-2.5 py-1 text-[11px] text-[#D1D1D6]"><ArrowUp className="h-3 w-3" /> Up</button>}
             </div>
-            <div className="mono truncate text-xs text-sky-300">Location: {fs.current}</div>
-            <div className="max-h-52 space-y-1 overflow-y-auto pr-1">
+            <div className="mono truncate text-[11px] text-[#64D2FF]">{fs.current}</div>
+            <div className="max-h-52 space-y-0.5 overflow-y-auto pr-1">
               {fs.dirs.map((d) => (
-                <button key={d.path} type="button" onClick={() => loadDir(d.path)} className="flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-left text-sm text-zinc-200 hover:bg-zinc-800">
-                  <span className="inline-flex min-w-0 items-center gap-2 truncate"><Folder className="h-4 w-4 shrink-0 text-sky-400" /><span className="truncate">{d.name}</span></span>
-                  <span className="flex gap-1">{d.hints.map((h) => <span key={h} className="mono rounded bg-sky-500/15 px-1.5 py-0.5 text-xs text-sky-300">{h}</span>)}</span>
+                <button key={d.path} type="button" onClick={() => loadDir(d.path)} className="flex w-full items-center justify-between rounded-xl px-2.5 py-1.5 text-left text-xs text-[#E5E5EA] transition hover:bg-white/[0.06]">
+                  <span className="inline-flex min-w-0 items-center gap-2 truncate"><Folder className="h-3.5 w-3.5 shrink-0 text-[#0A84FF]" /><span className="truncate">{d.name}</span></span>
+                  <span className="flex gap-1">{d.hints.map((h) => <span key={h} className="mono rounded-full bg-[#0A84FF]/15 px-2 py-0.5 text-[10px] text-[#64D2FF]">{h}</span>)}</span>
                 </button>
               ))}
               {kind === "paper" && fs.files.map((f) => (
-                <button key={f.path} type="button" onClick={() => { setPath(f.path); if (!title) setTitle(f.name.replace(/\.[^.]+$/, "")); }} className={`flex w-full items-center justify-between rounded-lg px-2.5 py-2 text-left text-sm ${path === f.path ? "bg-violet-500/20 text-white" : "text-zinc-300 hover:bg-zinc-800"}`}>
-                  <span className="inline-flex min-w-0 items-center gap-2 truncate"><File className="h-4 w-4 shrink-0 text-violet-400" /><span className="truncate">{f.name}</span></span>
-                  <span className="mono text-xs text-zinc-500">{f.size_kb} KB</span>
+                <button key={f.path} type="button" onClick={() => { setPath(f.path); if (!title) setTitle(f.name.replace(/\.[^.]+$/, "")); }} className={`flex w-full items-center justify-between rounded-xl px-2.5 py-1.5 text-left text-xs transition ${path === f.path ? "bg-violet-500/20 text-white" : "text-[#D1D1D6] hover:bg-white/[0.06]"}`}>
+                  <span className="inline-flex min-w-0 items-center gap-2 truncate"><File className="h-3.5 w-3.5 shrink-0 text-violet-400" /><span className="truncate">{f.name}</span></span>
+                  <span className="mono text-[10px] text-[#636366]">{f.size_kb} KB</span>
                 </button>
               ))}
             </div>
           </div>
         )}
-
         <div className="grid gap-3 sm:grid-cols-2">
-          <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Name (defaults to folder name)" className="w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3.5 py-2 text-sm text-zinc-100" />
-          {kind !== "note" && <input value={path} onChange={(e) => setPath(e.target.value)} placeholder="Selected local path" className="mono w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3.5 py-2 text-sm text-zinc-100" />}
+          <input value={title} onChange={(e) => setTitle(e.target.value)} placeholder="Name (defaults to folder name)" className={inp} />
+          {kind !== "note" && <input value={path} onChange={(e) => setPath(e.target.value)} placeholder="Selected local path" className={`mono ${inp}`} />}
         </div>
-
-        {kind === "note" && <textarea rows={4} value={summary} onChange={(e) => setSummary(e.target.value)} placeholder="Write a Markdown outline (# / ## / -) to render as an interactive mind map..." className="w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3.5 py-2.5 text-sm text-zinc-100" />}
-        {error && <div className="text-sm text-rose-400">{error}</div>}
+        {kind === "note" && <textarea rows={4} value={summary} onChange={(e) => setSummary(e.target.value)} placeholder="Write a Markdown outline (# / ## / -) to render as an interactive mind map..." className={inp} />}
+        {error && <div className="text-xs text-rose-400">{error}</div>}
         <div className="flex justify-end gap-2">
-          <button type="button" onClick={onClose} className="rounded-lg px-4 py-2 text-sm text-zinc-300 hover:bg-zinc-800">Cancel</button>
-          <button type="submit" className="rounded-lg bg-sky-500 px-5 py-2 text-sm font-semibold text-zinc-950 hover:bg-sky-400">Confirm</button>
+          <button type="button" onClick={onClose} className="apple-btn rounded-full px-4 py-1.5 text-xs text-[#D1D1D6]">Cancel</button>
+          <button type="submit" className="apple-cta rounded-full px-5 py-1.5 text-xs font-semibold">Confirm</button>
         </div>
       </form>
     </div>
   );
 }
 
-function SettingsModal({ config, skills, onClose, onSaved }: { config: PublicConfig; skills: SkillInfo[]; onClose: () => void; onSaved: (cfg: PublicConfig) => void }) {
+function SettingsModal({ config, skills, fontPx, setFontPx, onClose, onSaved }: { config: PublicConfig; skills: SkillInfo[]; fontPx: number; setFontPx: (fn: any) => void; onClose: () => void; onSaved: (cfg: PublicConfig) => void }) {
   const [provider, setProvider] = useState(config.model.provider);
   const [baseUrl, setBaseUrl] = useState(config.model.base_url);
   const [model, setModel] = useState(config.model.model);
@@ -609,79 +590,72 @@ function SettingsModal({ config, skills, onClose, onSaved }: { config: PublicCon
   const [cBaseUrl, setCBaseUrl] = useState(config.consolidator?.base_url || "https://api.deepseek.com/v1");
   const [cModel, setCModel] = useState(config.consolidator?.model || "deepseek-chat");
   const [cKey, setCKey] = useState("");
-
   const save = async (e: React.FormEvent) => {
     e.preventDefault();
-    onSaved(await api.updateConfig({
-      editor_command: editor,
-      model: { provider, base_url: baseUrl, model, api_key: apiKey, codex_sandbox: sandbox },
-      consolidator: { enabled: cEnabled, idle_minutes: Number(cIdle) || 30, base_url: cBaseUrl, model: cModel, api_key: cKey },
-    }));
+    onSaved(await api.updateConfig({ editor_command: editor, model: { provider, base_url: baseUrl, model, api_key: apiKey, codex_sandbox: sandbox }, consolidator: { enabled: cEnabled, idle_minutes: Number(cIdle) || 30, base_url: cBaseUrl, model: cModel, api_key: cKey } }));
   };
+  const inp = "w-full rounded-xl border border-white/10 bg-black/40 px-3 py-2 text-xs text-[#F5F5F7] focus:border-[#0A84FF] focus:outline-none";
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/70 p-4">
-      <form onSubmit={save} className="w-full max-w-xl space-y-4 rounded-2xl border border-zinc-700 bg-zinc-900 p-6">
+    <div onClick={onClose} className="fixed inset-0 z-50 flex items-center justify-center bg-black/65 p-4 backdrop-blur-sm">
+      <form onClick={(e) => e.stopPropagation()} onSubmit={save} className="apple-modal w-full max-w-xl space-y-4 rounded-2xl p-6">
         <div className="flex items-center justify-between">
-          <h3 className="text-base font-semibold text-white">Model & Workbench Settings</h3>
-          <button type="button" onClick={onClose} className="text-zinc-400 hover:text-white"><X className="h-5 w-5" /></button>
+          <h3 className="text-base font-semibold tracking-tight text-[#F5F5F7]">Settings</h3>
+          <div className="flex items-center gap-2">
+            <div className="apple-btn inline-flex items-center rounded-full px-1 py-0.5 text-[11px] text-[#D1D1D6]" title="Shortcut: Ctrl + / - / 0">
+              <button type="button" onClick={() => setFontPx((p: number) => Math.max(12, p - 1))} className="px-2 py-0.5 hover:text-white">A-</button>
+              <button type="button" onClick={() => setFontPx(16)} className="mono px-1.5 text-[#98989D] hover:text-white">{fontPx}px</button>
+              <button type="button" onClick={() => setFontPx((p: number) => Math.min(22, p + 1))} className="px-2 py-0.5 hover:text-white">A+</button>
+            </div>
+            <button type="button" onClick={onClose} className="apple-btn rounded-full p-1.5 text-[#98989D] hover:text-white"><X className="h-4 w-4" /></button>
+          </div>
         </div>
-        <div className="grid gap-3.5 sm:grid-cols-2">
-          <label className="space-y-1.5 text-sm sm:col-span-2">
-            <span className="text-zinc-300">Primary Agent Provider</span>
-            <select value={provider} onChange={(e) => setProvider(e.target.value as any)} className="w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2 text-zinc-100">
-              <option value="codex_cli">Local Codex CLI (No API key needed){config.model.codex_available ? " ✓ Ready" : ""}</option>
+        <div className="grid gap-3 sm:grid-cols-2">
+          <label className="space-y-1 text-xs sm:col-span-2">
+            <span className="text-[#98989D]">Primary Agent Provider</span>
+            <select value={provider} onChange={(e) => setProvider(e.target.value as any)} className={inp}>
+              <option value="codex_cli">Local Codex CLI{config.model.codex_available ? " ✓ Ready" : ""}</option>
               <option value="claude_cli">Local Claude Code CLI{config.model.claude_available ? " ✓ Ready" : ""}</option>
-              <option value="openai">OpenAI-Compatible API (DeepSeek / OpenRouter / etc.)</option>
+              <option value="openai">OpenAI-Compatible API (DeepSeek / OpenRouter)</option>
               <option value="anthropic">Anthropic Claude API</option>
               <option value="gemini">Google Gemini API</option>
               <option value="ollama">Local Ollama</option>
-              <option value="local_heuristic">Offline Demo Mode</option>
+              <option value="local_heuristic">Offline Mode</option>
             </select>
           </label>
           {provider === "codex_cli" || provider === "claude_cli" ? (
             <>
-              <label className="space-y-1.5 text-sm">
-                <span className="text-zinc-300">Codex Sandbox Mode</span>
-                <select value={sandbox} onChange={(e) => setSandbox(e.target.value as any)} className="w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2 text-zinc-100">
-                  <option value="read-only">Read-only (Recommended)</option>
-                  <option value="workspace-write">Workspace Write</option>
-                  <option value="danger-full-access">Full Access</option>
-                </select>
+              <label className="space-y-1 text-xs"><span className="text-[#98989D]">Sandbox Mode</span>
+                <select value={sandbox} onChange={(e) => setSandbox(e.target.value as any)} className={inp}><option value="read-only">Read-only (Recommended)</option><option value="workspace-write">Workspace Write</option><option value="danger-full-access">Full Access</option></select>
               </label>
-              <label className="space-y-1.5 text-sm">
-                <span className="text-zinc-300">Model Override (optional)</span>
-                <input value={model} onChange={(e) => setModel(e.target.value)} placeholder="Leave blank for default" className="mono w-full rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2 text-zinc-100" />
-              </label>
+              <label className="space-y-1 text-xs"><span className="text-[#98989D]">Model Override</span><input value={model} onChange={(e) => setModel(e.target.value)} placeholder="Default from CLI" className={`mono ${inp}`} /></label>
             </>
           ) : provider !== "local_heuristic" && (
             <>
-              <input value={model} onChange={(e) => setModel(e.target.value)} placeholder="Model name" className="mono rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2 text-sm text-zinc-100" />
-              <input type="password" value={apiKey} onChange={(e) => setApiKey(e.target.value)} placeholder={config.model.has_api_key ? `Saved (${config.model.api_key_preview})` : "API Key"} className="mono rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2 text-sm text-zinc-100" />
-              <input value={baseUrl} onChange={(e) => setBaseUrl(e.target.value)} placeholder="Base URL" className="mono rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2 text-sm text-zinc-100 sm:col-span-2" />
+              <input value={model} onChange={(e) => setModel(e.target.value)} placeholder="Model name" className={`mono ${inp}`} />
+              <input type="password" value={apiKey} onChange={(e) => setApiKey(e.target.value)} placeholder={config.model.has_api_key ? `Saved (${config.model.api_key_preview})` : "API Key"} className={`mono ${inp}`} />
+              <input value={baseUrl} onChange={(e) => setBaseUrl(e.target.value)} placeholder="Base URL" className={`mono sm:col-span-2 ${inp}`} />
             </>
           )}
-          <input value={editor} onChange={(e) => setEditor(e.target.value)} placeholder="External editor command (code)" className="mono rounded-lg border border-zinc-700 bg-zinc-950 px-3 py-2 text-sm text-zinc-100 sm:col-span-2" />
+          <input value={editor} onChange={(e) => setEditor(e.target.value)} placeholder="External editor command (code)" className={`mono sm:col-span-2 ${inp}`} />
         </div>
-
-        <div className="rounded-xl border border-amber-500/30 bg-zinc-950 p-3.5">
+        <div className="rounded-xl border border-amber-400/20 bg-amber-500/[0.04] p-3.5">
           <div className="mb-2 flex items-center justify-between">
-            <span className="text-xs font-semibold text-amber-300">Background Curator & Idle Consolidation (DeepSeek / Low-Cost API)</span>
-            <label className="inline-flex items-center gap-1.5 text-xs text-zinc-300"><input type="checkbox" checked={cEnabled} onChange={(e) => setCEnabled(e.target.checked)} /> Enabled</label>
+            <span className="text-xs font-medium text-amber-200">DeepSeek Curator & Sleep Consolidator</span>
+            <label className="inline-flex items-center gap-1.5 text-xs text-[#D1D1D6]"><input type="checkbox" checked={cEnabled} onChange={(e) => setCEnabled(e.target.checked)} /> Enabled</label>
           </div>
           <div className="grid gap-2 sm:grid-cols-3">
-            <input value={cBaseUrl} onChange={(e) => setCBaseUrl(e.target.value)} className="mono rounded-lg border border-zinc-800 bg-zinc-900 px-2.5 py-1.5 text-xs text-zinc-100 sm:col-span-2" />
-            <input type="number" min={5} value={cIdle} onChange={(e) => setCIdle(Number(e.target.value))} className="mono rounded-lg border border-zinc-800 bg-zinc-900 px-2.5 py-1.5 text-xs text-zinc-100" title="Idle threshold (minutes)" />
-            <input value={cModel} onChange={(e) => setCModel(e.target.value)} className="mono rounded-lg border border-zinc-800 bg-zinc-900 px-2.5 py-1.5 text-xs text-zinc-100" />
-            <input type="password" value={cKey} onChange={(e) => setCKey(e.target.value)} placeholder={config.consolidator?.has_api_key ? `Saved (${config.consolidator.api_key_preview})` : "DeepSeek API Key"} className="mono rounded-lg border border-zinc-800 bg-zinc-900 px-2.5 py-1.5 text-xs text-zinc-100 sm:col-span-2" />
+            <input value={cBaseUrl} onChange={(e) => setCBaseUrl(e.target.value)} className={`mono sm:col-span-2 ${inp}`} />
+            <input type="number" min={5} value={cIdle} onChange={(e) => setCIdle(Number(e.target.value))} className={`mono ${inp}`} title="Idle minutes" />
+            <input value={cModel} onChange={(e) => setCModel(e.target.value)} className={`mono ${inp}`} />
+            <input type="password" value={cKey} onChange={(e) => setCKey(e.target.value)} placeholder={config.consolidator?.has_api_key ? `Saved (${config.consolidator.api_key_preview})` : "DeepSeek API Key"} className={`mono sm:col-span-2 ${inp}`} />
           </div>
         </div>
-
-        <div className="flex items-center justify-between text-xs text-zinc-400">
-          <span>Loaded Skills: {skills.map((s) => `${s.name}(${s.maturity})`).join(", ")}</span>
+        <div className="flex items-center justify-between text-[11px] text-[#636366]">
+          <span className="truncate pr-3">{skills.length} skills loaded</span>
           <div className="flex gap-2">
-            <button type="button" onClick={onClose} className="rounded-lg px-3.5 py-2 text-sm text-zinc-300 hover:bg-zinc-800">Cancel</button>
-            <button type="submit" className="rounded-lg bg-sky-500 px-5 py-2 text-sm font-semibold text-zinc-950">Save</button>
+            <button type="button" onClick={onClose} className="apple-btn rounded-full px-4 py-1.5 text-xs text-[#D1D1D6]">Cancel</button>
+            <button type="submit" className="apple-cta rounded-full px-5 py-1.5 text-xs font-semibold">Save</button>
           </div>
         </div>
       </form>
