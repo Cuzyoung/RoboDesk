@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
-import { ArrowUp, Brain, Code2, Database, File, FileText, Folder, MessageSquare, Moon, Network, Search, Settings, X } from "lucide-react";
+import { ArrowUp, Brain, Code2, Database, File, FileText, Folder, MessageSquare, Moon, Network, Search, Settings, Sun, X } from "lucide-react";
 import { api } from "./api";
 import { AgentPanel } from "./components/AgentPanel";
 import { SleepSummaryModal } from "./components/SleepSummaryModal";
@@ -18,22 +18,29 @@ const TOP_TABS: Array<{ id: ViewKind; label: string; icon: any }> = [
   { id: "code", label: "Code", icon: Code2 }, { id: "mind", label: "Mind", icon: Brain },
 ];
 
-function SegmentedNav({ active, onChange }: { active: ViewKind; onChange: (v: ViewKind) => void }) {
+function SegmentedNav({ active, fontPx, onChange }: { active: ViewKind; fontPx: number; onChange: (v: ViewKind) => void }) {
+  const navRef = useRef<HTMLElement | null>(null);
   const refs = useRef<Record<string, HTMLButtonElement | null>>({});
   const [thumb, setThumb] = useState({ left: 0, width: 0 });
-  useLayoutEffect(() => {
+  const sync = useCallback(() => {
     const el = refs.current[active];
     if (el) setThumb({ left: el.offsetLeft, width: el.offsetWidth });
   }, [active]);
+  useLayoutEffect(() => {
+    sync();
+    const ro = new ResizeObserver(sync);
+    if (navRef.current) ro.observe(navRef.current);
+    return () => ro.disconnect();
+  }, [sync, fontPx]);
   return (
-    <nav className="apple-seg-track relative flex items-center rounded-full p-1">
-      {thumb.width > 0 && <span aria-hidden className="apple-seg-thumb pointer-events-none absolute bottom-1 top-1 rounded-full" style={{ transform: `translateX(${thumb.left - 4}px)`, width: thumb.width }} />}
+    <nav ref={navRef} className="apple-seg-track relative flex items-center rounded-full p-1">
+      {thumb.width > 0 && <span aria-hidden className="apple-seg-thumb pointer-events-none absolute bottom-1 left-0 top-1 rounded-full" style={{ transform: `translateX(${thumb.left}px)`, width: thumb.width }} />}
       {TOP_TABS.map((t) => {
         const Icon = t.icon, isAct = active === t.id;
         return (
           <button key={t.id} ref={(el) => { refs.current[t.id] = el; }} onClick={() => onChange(t.id)}
-            className={`relative z-10 inline-flex items-center gap-1.5 rounded-full px-3.5 py-1 text-xs font-medium transition-colors duration-200 ${isAct ? "text-[#F5F5F7]" : "text-[#98989D] hover:text-[#F5F5F7]"}`}>
-            <Icon className="h-3.5 w-3.5" /> {t.label}
+            className={`relative z-10 inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap rounded-full px-3.5 py-1 text-xs font-medium transition-colors duration-200 ${isAct ? "t1" : "t2 hover:opacity-100"}`}>
+            <Icon className="h-3.5 w-3.5 shrink-0" /> {t.label}
           </button>
         );
       })}
@@ -72,13 +79,12 @@ export default function App() {
   const [termOpen, setTermOpen] = useState(false);
   const [termH, setTermH] = useState(() => Number(localStorage.getItem("rd_term_h")) || 260);
   const [fontPx, setFontPx] = useState(() => Number(localStorage.getItem("rd_font_px")) || 16);
+  const [theme, setTheme] = useState<"dark" | "light">(() => (localStorage.getItem("rd_theme") as "dark" | "light") || "dark");
   useEffect(() => { localStorage.setItem("rd_left_w", String(leftW)); }, [leftW]);
   useEffect(() => { localStorage.setItem("rd_right_w", String(rightW)); }, [rightW]);
   useEffect(() => { localStorage.setItem("rd_term_h", String(termH)); }, [termH]);
-  useEffect(() => {
-    document.documentElement.style.fontSize = `${fontPx}px`;
-    localStorage.setItem("rd_font_px", String(fontPx));
-  }, [fontPx]);
+  useEffect(() => { document.documentElement.style.fontSize = `${fontPx}px`; localStorage.setItem("rd_font_px", String(fontPx)); }, [fontPx]);
+  useEffect(() => { document.documentElement.classList.toggle("light", theme === "light"); localStorage.setItem("rd_theme", theme); }, [theme]);
 
   const [searchOpen, setSearchOpen] = useState(false);
   const [searchQ, setSearchQ] = useState("");
@@ -244,38 +250,41 @@ export default function App() {
   const deskOpen = viewport.view !== "chat";
 
   return (
-    <div className="apple-canvas flex h-screen w-screen flex-col overflow-hidden text-[#F5F5F7]">
-      <header className="apple-glass-bar z-30 flex h-[52px] shrink-0 items-center justify-between px-5">
+    <div className="apple-frame flex h-screen w-screen flex-col overflow-hidden">
+      <header className="apple-glass-bar z-30 flex h-[54px] shrink-0 items-center justify-between px-5">
         <div className="flex items-center gap-2.5">
           <svg viewBox="0 0 112 106" className="h-6 w-6 shrink-0" fill="none" aria-hidden="true">
-            <rect x="10" y="38" width="16" height="30" rx="8" fill="#0A84FF" />
-            <rect x="86" y="38" width="16" height="30" rx="8" fill="#0A84FF" />
-            <path d="M56 14 C31 14 18 29 18 51 C18 75 28 90 56 90 C84 90 94 75 94 51 C94 29 81 14 56 14 Z" fill="#0A84FF" />
+            <rect x="10" y="38" width="16" height="30" rx="8" fill="#0071E3" />
+            <rect x="86" y="38" width="16" height="30" rx="8" fill="#0071E3" />
+            <path d="M56 14 C31 14 18 29 18 51 C18 75 28 90 56 90 C84 90 94 75 94 51 C94 29 81 14 56 14 Z" fill="#0071E3" />
             <rect x="27" y="37" width="58" height="32" rx="16" fill="#090D16" />
             <rect x="39" y="45" width="10" height="16" rx="5" fill="#64D2FF" />
             <rect x="63" y="45" width="10" height="16" rx="5" fill="#64D2FF" />
           </svg>
-          <span className="text-[15px] font-semibold tracking-[-0.02em] text-[#F5F5F7]">RoboDesk</span>
+          <span className="t1 text-[15px] font-semibold tracking-[-0.02em]">RoboDesk</span>
           {activeProj && (
             <>
-              <span className="text-white/15">/</span>
-              <span className="max-w-[180px] truncate text-xs font-medium text-[#98989D]">{activeProj.title}</span>
+              <span className="t3">/</span>
+              <span className="t2 max-w-[180px] truncate text-xs font-medium">{activeProj.title}</span>
             </>
           )}
         </div>
 
-        <SegmentedNav active={viewport.view} onChange={(view) => updateViewport({ view })} />
+        <SegmentedNav active={viewport.view} fontPx={fontPx} onChange={(view) => updateViewport({ view })} />
 
         <div className="flex items-center gap-2">
-          <button onClick={() => setSearchOpen(true)} title="Spotlight Search (⌘K)" className="apple-btn inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs text-[#D1D1D6]">
-            <Search className="h-3.5 w-3.5 text-[#98989D]" />
+          <button onClick={() => setSearchOpen(true)} title="Spotlight Search (⌘K)" className="apple-btn inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs">
+            <Search className="t2 h-3.5 w-3.5" />
             <span className="hidden sm:inline">Search</span>
-            <kbd className="mono text-[10px] text-[#636366]">⌘K</kbd>
+            <kbd className="mono t3 text-[10px]">⌘K</kbd>
           </button>
-          <button onClick={() => setSleepOpen(true)} title="Bedtime DeepSeek Sleep-Time Summary" className="apple-sleep-aura inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium text-amber-100">
-            <Moon className="h-3.5 w-3.5 text-amber-300" /> Sleep
+          <button onClick={() => setSleepOpen(true)} title="Bedtime DeepSeek Sleep-Time Summary" className="apple-sleep-aura inline-flex items-center gap-1.5 rounded-full px-3 py-1.5 text-xs font-medium text-amber-500 dark:text-amber-200">
+            <Moon className="h-3.5 w-3.5 text-amber-400" /> Sleep
           </button>
-          <button onClick={() => setSettingsOpen(true)} title="Settings (Font: Ctrl + / -)" className="apple-btn flex h-8 w-8 items-center justify-center rounded-full text-[#D1D1D6]">
+          <button onClick={() => setTheme((t) => (t === "dark" ? "light" : "dark"))} title={theme === "dark" ? "Switch to Apple Porcelain Light" : "Switch to Space Graphite Dark"} className="apple-btn flex h-8 w-8 items-center justify-center rounded-full">
+            {theme === "dark" ? <Sun className="h-3.5 w-3.5 text-amber-300" /> : <Moon className="h-3.5 w-3.5 text-indigo-600" />}
+          </button>
+          <button onClick={() => setSettingsOpen(true)} title="Settings (Font: Ctrl + / -)" className="apple-btn flex h-8 w-8 items-center justify-center rounded-full">
             <Settings className="h-3.5 w-3.5" />
           </button>
         </div>
@@ -343,11 +352,11 @@ export default function App() {
 
         <ResizeHandle onDrag={(dx) => setLeftW((w) => Math.max(210, Math.min(460, w + dx)))} />
 
-        <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
-          <div className="flex min-h-0 flex-1 overflow-hidden">
+        <div className="flex min-w-0 flex-1 flex-col overflow-hidden p-2.5 pl-0">
+          <div className="apple-sheet flex min-h-0 flex-1 overflow-hidden rounded-[20px]">
             {deskOpen && (
           <>
-            <main className="flex min-w-0 flex-1 flex-col overflow-hidden bg-zinc-950">
+            <main className="flex min-w-0 flex-1 flex-col overflow-hidden">
               {viewport.view === "mindmap" && (
                 <div className="flex h-full flex-col gap-3 p-4">
                   <div className="flex flex-wrap items-center justify-between gap-2">

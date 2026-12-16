@@ -29,43 +29,11 @@ interface Props {
   onOpenSleep: () => void;
 }
 
-// Original frameless flat geometric duotone icons crafted for RoboDesk
-const IdeaFlatIcon = () => (
-  <svg viewBox="0 0 36 36" className="h-6 w-6 shrink-0" fill="none">
-    <path d="M18 4L20.8 13.2L30 16L20.8 18.8L18 28L15.2 18.8L6 16L15.2 13.2L18 4Z" fill="#F59E0B" />
-    <circle cx="29" cy="8" r="3" fill="#FDE68A" />
-    <circle cx="8" cy="27" r="2.5" fill="#FBBF24" fillOpacity="0.7" />
-    <path d="M21 26L28 30" stroke="#FCD34D" strokeWidth="2.2" strokeLinecap="round" />
-  </svg>
-);
-
-const TrajectoryFlatIcon = () => (
-  <svg viewBox="0 0 36 36" className="h-6 w-6 shrink-0" fill="none">
-    <path d="M4 25C9 25 10 10 16 10C21 10 21 23 26 23C29 23 30 16 32 13" stroke="#38BDF8" strokeWidth="3" strokeLinecap="round" />
-    <path d="M5 29H31" stroke="#0EA5E9" strokeOpacity="0.45" strokeWidth="2" strokeLinecap="round" />
-    <circle cx="16" cy="10" r="3.5" fill="#0284C7" />
-    <circle cx="32" cy="13" r="3" fill="#7DD3FC" />
-  </svg>
-);
-
-const CodeFlowFlatIcon = () => (
-  <svg viewBox="0 0 36 36" className="h-6 w-6 shrink-0" fill="none">
-    <rect x="4" y="8" width="11" height="8" rx="2.5" fill="#10B981" />
-    <rect x="21" y="8" width="11" height="8" rx="2.5" fill="#6EE7B7" />
-    <rect x="12" y="21" width="12" height="8" rx="2.5" fill="#059669" />
-    <path d="M15 12H21M26 16V19C26 20.5 25 22 24 22.5M10 16V19C10 20.5 11 22 12 22.5" stroke="#34D399" strokeWidth="2.2" strokeLinecap="round" />
-  </svg>
-);
-
-const PaperFlatIcon = () => (
-  <svg viewBox="0 0 36 36" className="h-6 w-6 shrink-0" fill="none">
-    <path d="M8 6C8 4.9 8.9 4 10 4H21L28 11V30C28 31.1 27.1 32 26 32H10C8.9 32 8 31.1 8 30V6Z" fill="#7C3AED" />
-    <path d="M21 4V11H28L21 4Z" fill="#C4B5FD" />
-    <rect x="12" y="16" width="12" height="2.4" rx="1.2" fill="#EDE9FE" />
-    <rect x="12" y="21" width="8" height="2.4" rx="1.2" fill="#DDD6FE" />
-    <circle cx="24" cy="25" r="2.6" fill="#38BDF8" />
-  </svg>
-);
+const IdeaFlatIcon = () => <svg viewBox="0 0 36 36" className="h-5 w-5 shrink-0" fill="none"><path d="M18 4L20.8 13.2L30 16L20.8 18.8L18 28L15.2 18.8L6 16L15.2 13.2L18 4Z" fill="#F59E0B" /><circle cx="29" cy="8" r="3" fill="#FDE68A" /></svg>;
+const TrajectoryFlatIcon = () => <svg viewBox="0 0 36 36" className="h-5 w-5 shrink-0" fill="none"><path d="M4 25C9 25 10 10 16 10C21 10 21 23 26 23C29 23 30 16 32 13" stroke="#0071E3" strokeWidth="3.2" strokeLinecap="round" /><circle cx="16" cy="10" r="3.5" fill="#0A84FF" /><circle cx="32" cy="13" r="3" fill="#64D2FF" /></svg>;
+const CodeFlowFlatIcon = () => <svg viewBox="0 0 36 36" className="h-5 w-5 shrink-0" fill="none"><rect x="4" y="8" width="11" height="8" rx="2.5" fill="#10B981" /><rect x="21" y="8" width="11" height="8" rx="2.5" fill="#6EE7B7" /><rect x="12" y="21" width="12" height="8" rx="2.5" fill="#059669" /><path d="M15 12H21M26 16V19C26 20.5 25 22 24 22.5M10 16V19C10 20.5 11 22 12 22.5" stroke="#34D399" strokeWidth="2.2" strokeLinecap="round" /></svg>;
+const PaperFlatIcon = () => <svg viewBox="0 0 36 36" className="h-5 w-5 shrink-0" fill="none"><path d="M8 6C8 4.9 8.9 4 10 4H21L28 11V30C28 31.1 27.1 32 26 32H10C8.9 32 8 31.1 8 30V6Z" fill="#7C3AED" /><path d="M21 4V11H28L21 4Z" fill="#C4B5FD" /><rect x="12" y="16" width="12" height="2.4" rx="1.2" fill="#EDE9FE" /><rect x="12" y="21" width="8" height="2.4" rx="1.2" fill="#DDD6FE" /></svg>;
+const spotMove = (e: React.MouseEvent<HTMLElement>) => { const r = e.currentTarget.getBoundingClientRect(); e.currentTarget.style.setProperty("--mx", `${e.clientX - r.left}px`); e.currentTarget.style.setProperty("--my", `${e.clientY - r.top}px`); };
 
 const STARTER_CARDS = [
   { icon: IdeaFlatIcon, title: "Brainstorm Ideas", subtitle: "VLA & manipulation hypotheses", prompt: "Brainstorm 3 publishable research ideas in Manipulation / VLA and outline the hardest experimental bottleneck for each." },
@@ -511,244 +479,218 @@ export function AgentPanel({
   const railCount = railTools.length + railHits.length + railSkills.length;
   const inspectTurn = (msgId: string | null) => { setInspectedId(msgId); setRailOpen(true); setRailDismissed(false); };
 
-  return (
-    <section style={isFull ? undefined : { width: sideWidth }} className={`flex h-full flex-col bg-transparent ${isFull ? "min-w-0 flex-1" : "shrink-0 border-l border-white/[0.06]"}`}>
-      <div className="flex items-center justify-between gap-2 border-b border-white/[0.05] px-6 py-2.5">
-        <div className="flex min-w-0 items-center gap-2.5">
-          <span className="truncate text-sm font-medium tracking-[-0.01em] text-[#F5F5F7]">{sessionTitle || "Research Chat"}</span>
-          {contextSummary && (
-            <span className="mono hidden items-center gap-1 rounded-full bg-white/[0.06] px-2.5 py-0.5 text-[11px] text-[#64D2FF] sm:inline-flex">
-              <Eye className="h-3 w-3" /> {contextSummary}
-            </span>
+  const isHero = isFull && messages.length === 0 && !streaming;
+  const composerDock = (
+    <div className={`relative mx-auto w-full ${isFull ? "max-w-3xl" : "max-w-full"}`}>
+      {slashNotice && <div className="mb-2 rounded-full border border-[#0071E3]/30 bg-[#0071E3]/10 px-3.5 py-1 text-xs text-[#0071E3] dark:text-[#64D2FF]">{slashNotice}</div>}
+      {slashItems.length > 0 && (
+        <div className="apple-modal absolute bottom-full left-0 right-0 z-30 mb-2 max-h-64 overflow-y-auto rounded-2xl p-1.5">
+          {slashItems.map((it, idx) => (
+            <button key={it.label} type="button" onMouseDown={(e) => { e.preventDefault(); if (it.exec) send(it.insert); else setInput(it.insert); }}
+              className={`flex w-full items-center justify-between gap-3 rounded-xl px-3 py-1.5 text-left text-xs transition ${idx === slashIdx ? "bg-[#0071E3] text-white" : "t1 hover:bg-[var(--bg-pill)]"}`}>
+              <span className="mono font-medium">{it.label}</span>
+              <span className={`truncate ${idx === slashIdx ? "text-white/80" : "t2"}`}>{it.desc}</span>
+            </button>
+          ))}
+        </div>
+      )}
+      {!isFull && SIDE_PROMPTS[viewport.view] && (
+        <div className="mb-2 flex flex-wrap gap-1.5">
+          {SIDE_PROMPTS[viewport.view].map((q) => <button key={q} onClick={() => send(q)} disabled={streaming} className="apple-btn rounded-full px-3 py-1 text-xs">{q}</button>)}
+        </div>
+      )}
+      {images.length > 0 && (
+        <div className="mb-2 flex flex-wrap gap-2">
+          {images.map((im) => (
+            <div key={im.path} className="apple-btn relative flex items-center gap-1.5 rounded-xl p-1 pr-6">
+              <img src={im.preview} alt={im.name} className="h-9 w-9 rounded-lg object-cover" />
+              <span className="mono t2 max-w-[120px] truncate text-[11px]">{im.name}</span>
+              <button type="button" onClick={() => setImages((prev) => prev.filter((x) => x.path !== im.path))} className="t3 absolute right-1 top-1 rounded-full p-0.5 hover:t1"><X className="h-3 w-3" /></button>
+            </div>
+          ))}
+        </div>
+      )}
+      <form onSubmit={(e) => { e.preventDefault(); send(); }} className="apple-dock rounded-[24px] px-4 pb-2.5 pt-3">
+        <input ref={imgInputRef} type="file" accept="image/*" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; if (f) attachImageFile(f); e.target.value = ""; }} />
+        <textarea rows={isHero ? 3 : 2} value={input} onChange={(e) => setInput(e.target.value)}
+          onPaste={(e) => { for (const item of Array.from(e.clipboardData.items)) if (item.type.startsWith("image/")) { const f = item.getAsFile(); if (f) { e.preventDefault(); attachImageFile(f); } } }}
+          onKeyDown={(e) => {
+            if (slashItems.length > 0) {
+              if (e.key === "ArrowDown") { e.preventDefault(); setSlashIdx((i) => (i + 1) % slashItems.length); return; }
+              if (e.key === "ArrowUp") { e.preventDefault(); setSlashIdx((i) => (i - 1 + slashItems.length) % slashItems.length); return; }
+              if (e.key === "Escape") { e.preventDefault(); setInput(""); return; }
+              if (e.key === "Tab" || (e.key === "Enter" && !e.shiftKey)) { e.preventDefault(); const picked = slashItems[slashIdx]; if (picked) { if (picked.exec && e.key === "Enter") send(picked.insert); else setInput(picked.insert); } return; }
+            }
+            if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); }
+          }}
+          placeholder="Ask anything, paste an image, or type / for commands..."
+          className="t1 w-full resize-none bg-transparent text-[15px] leading-relaxed placeholder:text-[var(--text-3)] focus:outline-none" />
+        <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-[var(--border-hair)] pt-2">
+          <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+            <button type="button" onClick={() => imgInputRef.current?.click()} title="Attach image (or Ctrl+V)" className="apple-btn flex h-7 w-7 items-center justify-center rounded-full t2"><ImagePlus className="h-3.5 w-3.5" /></button>
+            <select value={activeProvider} onChange={(e) => onQuickConfig({ provider: e.target.value, model: "" })} title="Switch CLI / Provider" className="apple-pill-select">
+              <option value="codex_cli">Codex CLI{config?.model.codex_available ? " ✓" : ""}</option>
+              <option value="claude_cli">Claude CLI{config?.model.claude_available ? " ✓" : ""}</option>
+              <option value="openai">OpenAI API</option><option value="anthropic">Claude API</option>
+              <option value="gemini">Gemini API</option><option value="ollama">Ollama</option><option value="local_heuristic">Offline</option>
+            </select>
+            {cliProfile && cliProfile.models.length > 0 && (
+              <select value={config?.model.model || ""} onChange={(e) => onQuickConfig({ model: e.target.value })} title="Switch model" className="mono apple-pill-select">
+                <option value="">{cliProfile.default_model || "Default"}</option>
+                {cliProfile.models.map((m) => <option key={m} value={m}>{m}</option>)}
+              </select>
+            )}
+            {cliProfile && cliProfile.efforts.length > 0 && (
+              <select value={config?.model.reasoning_effort || ""} onChange={(e) => onQuickConfig({ reasoning_effort: e.target.value })} title="Reasoning effort" className="apple-pill-select">
+                <option value="">Effort · {cliProfile.default_effort || "auto"}</option>
+                {cliProfile.efforts.map((ef) => <option key={ef} value={ef}>Effort · {ef}</option>)}
+              </select>
+            )}
+            {(activeProvider === "codex_cli" || activeProvider === "claude_cli") && (
+              <select value={config?.model.codex_sandbox || "read-only"} onChange={(e) => onQuickConfig({ codex_sandbox: e.target.value })} title="Sandbox mode" className="apple-pill-select">
+                <option value="read-only">read-only</option><option value="workspace-write">workspace-write</option><option value="danger-full-access">full-access</option>
+              </select>
+            )}
+          </div>
+          {streaming ? (
+            <button type="button" onClick={stopRun} title="Stop running turn" className="flex h-8 w-8 items-center justify-center rounded-full bg-rose-500 text-white shadow-[0_0_20px_-4px_rgba(244,63,94,0.8)] transition hover:scale-105 active:scale-90"><Square className="h-3.5 w-3.5 fill-current" /></button>
+          ) : (
+            <button type="submit" disabled={!input.trim()} title="Send (Enter)" className="apple-orb flex h-8 w-8 items-center justify-center rounded-full disabled:opacity-25"><ArrowUp className="h-4 w-4 stroke-[2.5]" /></button>
           )}
         </div>
+      </form>
+    </div>
+  );
+
+  return (
+    <section style={isFull ? undefined : { width: sideWidth }} className={`flex h-full flex-col bg-transparent ${isFull ? "min-w-0 flex-1" : "shrink-0 border-l border-[var(--border-hair)]"}`}>
+      <div className="flex items-center justify-between gap-2 border-b border-[var(--border-hair)] px-6 py-2.5">
+        <div className="flex min-w-0 items-center gap-2.5">
+          <span className="t1 truncate text-sm font-medium tracking-[-0.01em]">{sessionTitle || "Research Chat"}</span>
+          {contextSummary && <span className="mono hidden items-center gap-1 rounded-full bg-[var(--bg-pill)] px-2.5 py-0.5 text-[11px] text-[#0071E3] dark:text-[#64D2FF] sm:inline-flex"><Eye className="h-3 w-3" /> {contextSummary}</span>}
+        </div>
         <button onClick={() => { setRailOpen((o) => { if (o) setRailDismissed(true); else setRailDismissed(false); return !o; }); }}
-          className={`apple-btn inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs ${railOpen ? "border-[#0A84FF]/45 bg-[#0A84FF]/15 text-[#64D2FF]" : "text-[#D1D1D6]"}`}>
-          <Activity className={`h-3.5 w-3.5 ${streaming ? "animate-pulse text-[#0A84FF]" : ""}`} />
+          className={`apple-btn inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-xs ${railOpen ? "ring-1 ring-[#0071E3]/50" : ""}`}>
+          <Activity className={`h-3.5 w-3.5 ${streaming ? "animate-pulse text-[#0071E3]" : "t2"}`} />
           Activity{railCount > 0 ? ` · ${railCount}` : ""}
         </button>
       </div>
 
       <div className="flex min-h-0 flex-1 overflow-hidden">
         <div className="flex min-w-0 flex-1 flex-col overflow-hidden">
-          <div className="flex-1 overflow-y-auto px-6 py-6">
-            <div className={`mx-auto space-y-6 ${isFull ? "max-w-3xl" : "max-w-full"}`}>
-          {messages.length === 0 && !streaming && (
-            <div className="space-y-8 pt-8">
-              <div className="space-y-2 text-center">
-                <h1 className={`apple-headline ${isFull ? "text-3xl" : "text-xl"} font-semibold tracking-[-0.03em]`}>What are we exploring today?</h1>
-                <p className="text-sm text-[#98989D]">
-                  {isOfflineMode ? "Offline mode · Connect Codex CLI or an API in Settings." : `${providerLabel} · Trajectories, code, papers, and embodied priors in one quiet desk.`}
-                </p>
-              </div>
-              <div className={`grid gap-3 ${isFull ? "sm:grid-cols-2" : "grid-cols-1"}`}>
-                {STARTER_CARDS.map((card) => {
-                  const Icon = card.icon;
-                  return (
-                    <button key={card.title} onClick={() => send(card.prompt)} className="apple-bento rounded-2xl px-5 py-4 text-left">
-                      <div className="flex items-center gap-3"><Icon /><span className="text-sm font-medium tracking-[-0.01em] text-[#F5F5F7]">{card.title}</span></div>
-                      <div className="mt-1.5 pl-9 text-xs text-[#98989D]">{card.subtitle}</div>
-                    </button>
-                  );
-                })}
-                <button onClick={onOpenSleep} className={`${isFull ? "sm:col-span-2" : ""} apple-sleep-aura flex items-center justify-between gap-3 rounded-2xl px-5 py-4 text-left`}>
-                  <div className="flex items-center gap-3.5">
-                    <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-amber-400/15 text-amber-300"><Moon className="h-4 w-4" /></div>
-                    <div>
-                      <div className="text-sm font-medium tracking-[-0.01em] text-amber-100">Sleep-Time Summary</div>
-                      <div className="text-xs text-[#98989D]">One-click bedtime DeepSeek recap · distill today's priors, screen arXiv, and steer live</div>
-                    </div>
-                  </div>
-                  <span className="shrink-0 rounded-full bg-white/[0.08] px-3 py-1 text-xs font-medium text-amber-100">Begin</span>
-                </button>
-              </div>
-            </div>
-          )}
-
-          {messages.map((m) => (
-            <div key={m.id} className={m.role === "user" ? "flex justify-end" : "border-b border-white/[0.05] pb-5"}>
-              <div className={m.role === "user" ? "max-w-[82%] rounded-[20px] border border-[#0A84FF]/25 bg-[#0A84FF]/18 px-4 py-2.5 text-[15px] leading-relaxed text-[#F5F5F7] shadow-[inset_0_1px_0_rgba(255,255,255,0.12)]" : "text-[#E5E5EA]"}>
-                {m.role === "assistant" && ((m.tool_calls?.length || 0) > 0 || (m.memory_hits?.length || 0) > 0) && (() => {
-                  const steps = (m.tool_calls || []).map((t, idx) => normalizeStep(t, idx));
-                  const isOpen = !!openTraceMsg[m.id];
-                  return (
-                    <div className="mb-3 space-y-1.5">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        {steps.length > 0 && (
-                          <button onClick={() => setOpenTraceMsg((o) => ({ ...o, [m.id]: !o[m.id] }))} className="inline-flex items-center gap-1 rounded-full border border-zinc-800 bg-zinc-950/70 px-2.5 py-0.5 text-[11px] text-zinc-300 hover:border-sky-500/40 hover:text-sky-200">
-                            {isOpen ? <ChevronDown className="h-3 w-3 text-sky-400" /> : <ChevronRight className="h-3 w-3 text-emerald-400" />}
-                            {steps.length} step{steps.length > 1 ? "s" : ""} · {steps[steps.length - 1]?.summary?.slice(0, 42)}
-                          </button>
-                        )}
-                        {steps.length > 0 && (
-                          <button onClick={() => inspectTurn(m.id)} className="rounded-full border border-zinc-800/80 px-2 py-0.5 text-[10px] text-zinc-400 hover:border-sky-500/40 hover:text-sky-300">Code & Output →</button>
-                        )}
-                        {(m.memory_hits?.length || 0) > 0 && (
-                          <button onClick={() => inspectTurn(m.id)} className="inline-flex items-center gap-1 rounded-full border border-amber-500/30 bg-amber-500/10 px-2.5 py-0.5 text-[11px] text-amber-200 hover:border-amber-400">
-                            <Brain className="h-3 w-3" /> {m.memory_hits!.length} prior{m.memory_hits!.length > 1 ? "s" : ""}
-                          </button>
-                        )}
-                      </div>
-                      {isOpen && (
-                        <ol className="space-y-1 rounded-xl border border-zinc-800/80 bg-zinc-950/70 p-2.5 text-[11px]">
-                          {steps.map((st, idx) => {
-                            const meta = STEP_META[st.kind || "tool"] || STEP_META.tool;
-                            return (
-                              <li key={`${st.id}_${idx}`} onClick={() => inspectTurn(m.id)} className="flex cursor-pointer items-start gap-2 rounded-md px-1.5 py-1 hover:bg-zinc-900">
-                                <span className={`shrink-0 rounded border px-1.5 py-0.5 text-[10px] ${meta.cls}`}>{meta.label}</span>
-                                <span className="min-w-0 flex-1 text-zinc-300">{st.summary}</span>
-                                {(st.code || st.output) && <span className="shrink-0 text-[10px] text-zinc-500">inspect</span>}
-                              </li>
-                            );
-                          })}
-                        </ol>
-                      )}
-                    </div>
-                  );
-                })()}
-                {m.role === "user" ? (
-                  <div className="whitespace-pre-wrap">{m.content}</div>
-                ) : (
-                  <>
-                    <FormattedText text={m.content} onOpenFilePath={onOpenFilePath} />
-                    <MessageRatingBar msg={m} onRated={(r, n) => setMessages((prev) => prev.map((x) => (x.id === m.id ? { ...x, rating: r, feedback_note: n } : x)))} />
-                  </>
-                )}
-              </div>
-            </div>
-          ))}
-
-          {streaming && (
-            <div className="rounded-2xl border border-sky-500/40 bg-zinc-900/80 px-5 py-4 text-zinc-100">
-              {(liveTools.length > 0 || liveHits.length > 0) && (() => {
-                const last = liveTools[liveTools.length - 1];
-                const lastThought = [...liveTools].reverse().find((x) => x.kind === "thought");
-                const meta = last ? (STEP_META[last.kind || "tool"] || STEP_META.tool) : null;
-                return (
-                  <div className="mb-3 space-y-1.5 rounded-xl border border-zinc-800/90 bg-zinc-950/80 px-3 py-2 text-xs">
-                    <div className="flex items-center justify-between gap-2">
-                      <span className="flex min-w-0 items-center gap-2 text-sky-200">
-                        <span className="h-1.5 w-1.5 shrink-0 animate-pulse rounded-full bg-sky-400" />
-                        {meta && <span className={`shrink-0 rounded border px-1.5 py-0.5 text-[10px] ${meta.cls}`}>{meta.label}</span>}
-                        <span className="truncate font-medium">
-                          {last ? `Step ${liveTools.length} · ${last.summary}` : `${liveHits.length} prior${liveHits.length > 1 ? "s" : ""} matched`}
-                        </span>
-                      </span>
-                      <button onClick={() => inspectTurn(null)} className="shrink-0 text-[11px] font-medium text-zinc-400 hover:text-sky-300">
-                        {railOpen ? "Viewing Trace" : "Inspect Code →"}
-                      </button>
-                    </div>
-                    {lastThought && lastThought.id !== last?.id && (
-                      <div className="truncate pl-3.5 text-[11px] text-zinc-400">Thought: {lastThought.summary}</div>
-                    )}
-                  </div>
-                );
-              })()}
-              {liveText ? <FormattedText text={liveText} onOpenFilePath={onOpenFilePath} /> : <span className="text-sm text-zinc-400">Codex is working — step summaries & code appear live above and in Activity...</span>}
-            </div>
-          )}
-          <div ref={endRef} />
-        </div>
-      </div>
-
-      <div className="px-5 pb-4 pt-2">
-        <div className={`relative mx-auto ${isFull ? "max-w-3xl" : "max-w-full"}`}>
-          {slashNotice && <div className="mb-2 rounded-full border border-[#0A84FF]/30 bg-[#0A84FF]/12 px-3.5 py-1 text-xs text-[#64D2FF]">{slashNotice}</div>}
-          {slashItems.length > 0 && (
-            <div className="apple-modal absolute bottom-full left-0 right-0 z-30 mb-2 max-h-64 overflow-y-auto rounded-2xl p-1.5">
-              {slashItems.map((it, idx) => (
-                <button key={it.label} type="button" onMouseDown={(e) => { e.preventDefault(); if (it.exec) send(it.insert); else setInput(it.insert); }}
-                  className={`flex w-full items-center justify-between gap-3 rounded-xl px-3 py-1.5 text-left text-xs transition ${idx === slashIdx ? "bg-[#0A84FF]/25 text-white" : "text-[#D1D1D6] hover:bg-white/[0.06]"}`}>
-                  <span className="mono font-medium text-[#64D2FF]">{it.label}</span>
-                  <span className="truncate text-[#98989D]">{it.desc}</span>
-                </button>
-              ))}
-            </div>
-          )}
-          {!isFull && SIDE_PROMPTS[viewport.view] && (
-            <div className="mb-2 flex flex-wrap gap-1.5">
-              {SIDE_PROMPTS[viewport.view].map((q) => (
-                <button key={q} onClick={() => send(q)} disabled={streaming} className="apple-btn rounded-full px-3 py-1 text-xs text-[#D1D1D6]">{q}</button>
-              ))}
-            </div>
-          )}
-          {images.length > 0 && (
-            <div className="mb-2 flex flex-wrap gap-2">
-              {images.map((im) => (
-                <div key={im.path} className="relative flex items-center gap-1.5 rounded-xl border border-white/10 bg-white/[0.05] p-1 pr-6">
-                  <img src={im.preview} alt={im.name} className="h-9 w-9 rounded-lg object-cover" />
-                  <span className="mono max-w-[120px] truncate text-[11px] text-[#D1D1D6]">{im.name}</span>
-                  <button type="button" onClick={() => setImages((prev) => prev.filter((x) => x.path !== im.path))} className="absolute right-1 top-1 rounded-full p-0.5 text-[#98989D] hover:text-white"><X className="h-3 w-3" /></button>
+          {isHero ? (
+            <div className="flex flex-1 flex-col items-center justify-center overflow-y-auto px-6 py-8">
+              <div className="w-full max-w-3xl space-y-6">
+                <div className="space-y-2 text-center">
+                  <h1 className="t1 text-3xl font-semibold tracking-[-0.035em] sm:text-4xl">What are we exploring today?</h1>
+                  <p className="t2 text-sm">{isOfflineMode ? "Offline mode · Connect Codex CLI or an API in Settings." : `${providerLabel} · Trajectories, code, papers, and embodied priors in one quiet desk.`}</p>
                 </div>
-              ))}
-            </div>
-          )}
-          <form onSubmit={(e) => { e.preventDefault(); send(); }} className="apple-dock rounded-[24px] px-4 pb-2.5 pt-3">
-            <input ref={imgInputRef} type="file" accept="image/*" className="hidden" onChange={(e) => { const f = e.target.files?.[0]; if (f) attachImageFile(f); e.target.value = ""; }} />
-            <textarea
-              rows={2}
-              value={input}
-              onChange={(e) => setInput(e.target.value)}
-              onPaste={(e) => { for (const item of Array.from(e.clipboardData.items)) if (item.type.startsWith("image/")) { const f = item.getAsFile(); if (f) { e.preventDefault(); attachImageFile(f); } } }}
-              onKeyDown={(e) => {
-                if (slashItems.length > 0) {
-                  if (e.key === "ArrowDown") { e.preventDefault(); setSlashIdx((i) => (i + 1) % slashItems.length); return; }
-                  if (e.key === "ArrowUp") { e.preventDefault(); setSlashIdx((i) => (i - 1 + slashItems.length) % slashItems.length); return; }
-                  if (e.key === "Escape") { e.preventDefault(); setInput(""); return; }
-                  if (e.key === "Tab" || (e.key === "Enter" && !e.shiftKey)) { e.preventDefault(); const picked = slashItems[slashIdx]; if (picked) { if (picked.exec && e.key === "Enter") send(picked.insert); else setInput(picked.insert); } return; }
-                }
-                if (e.key === "Enter" && !e.shiftKey) { e.preventDefault(); send(); }
-              }}
-              placeholder="Ask anything, paste an image, or type / for commands..."
-              className="w-full resize-none bg-transparent text-[14.5px] leading-relaxed text-[#F5F5F7] placeholder:text-[#636366] focus:outline-none"
-            />
-            <div className="mt-2 flex flex-wrap items-center justify-between gap-2 border-t border-white/[0.06] pt-2">
-              <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
-                <button type="button" onClick={() => imgInputRef.current?.click()} title="Attach image (or Ctrl+V)" className="apple-btn flex h-7 w-7 items-center justify-center rounded-full text-[#98989D] hover:text-white">
-                  <ImagePlus className="h-3.5 w-3.5" />
-                </button>
-                <select value={activeProvider} onChange={(e) => onQuickConfig({ provider: e.target.value, model: "" })} title="Switch CLI / Provider" className="apple-pill-select">
-                  <option value="codex_cli">Codex CLI{config?.model.codex_available ? " ✓" : ""}</option>
-                  <option value="claude_cli">Claude CLI{config?.model.claude_available ? " ✓" : ""}</option>
-                  <option value="openai">OpenAI API</option>
-                  <option value="anthropic">Claude API</option>
-                  <option value="gemini">Gemini API</option>
-                  <option value="ollama">Ollama</option>
-                  <option value="local_heuristic">Offline</option>
-                </select>
-                {cliProfile && cliProfile.models.length > 0 && (
-                  <select value={config?.model.model || ""} onChange={(e) => onQuickConfig({ model: e.target.value })} title="Switch model" className="mono apple-pill-select">
-                    <option value="">{cliProfile.default_model || "Default"}</option>
-                    {cliProfile.models.map((m) => <option key={m} value={m}>{m}</option>)}
-                  </select>
-                )}
-                {cliProfile && cliProfile.efforts.length > 0 && (
-                  <select value={config?.model.reasoning_effort || ""} onChange={(e) => onQuickConfig({ reasoning_effort: e.target.value })} title="Reasoning effort" className="apple-pill-select text-amber-200">
-                    <option value="">Effort · {cliProfile.default_effort || "auto"}</option>
-                    {cliProfile.efforts.map((ef) => <option key={ef} value={ef}>Effort · {ef}</option>)}
-                  </select>
-                )}
-                {(activeProvider === "codex_cli" || activeProvider === "claude_cli") && (
-                  <select value={config?.model.codex_sandbox || "read-only"} onChange={(e) => onQuickConfig({ codex_sandbox: e.target.value })} title="Sandbox mode" className="apple-pill-select">
-                    <option value="read-only">read-only</option>
-                    <option value="workspace-write">workspace-write</option>
-                    <option value="danger-full-access">full-access</option>
-                  </select>
-                )}
+                {composerDock}
+                <div className="grid gap-2.5 sm:grid-cols-2">
+                  {STARTER_CARDS.map((card) => {
+                    const Icon = card.icon;
+                    return (
+                      <button key={card.title} onMouseMove={spotMove} onClick={() => send(card.prompt)} className="apple-bento apple-spot rounded-2xl px-4 py-3.5 text-left">
+                        <div className="flex items-center gap-2.5"><Icon /><span className="t1 text-[13.5px] font-medium tracking-[-0.01em]">{card.title}</span></div>
+                        <div className="t2 mt-1 pl-7.5 text-xs">{card.subtitle}</div>
+                      </button>
+                    );
+                  })}
+                  <button onMouseMove={spotMove} onClick={onOpenSleep} className="apple-sleep-aura apple-spot flex items-center justify-between gap-3 rounded-2xl px-4 py-3.5 text-left sm:col-span-2">
+                    <div className="flex items-center gap-3">
+                      <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-full bg-amber-400/20 text-amber-500 dark:text-amber-300"><Moon className="h-4 w-4" /></div>
+                      <div>
+                        <div className="t1 text-[13.5px] font-medium tracking-[-0.01em]">Sleep-Time Summary</div>
+                        <div className="t2 text-xs">One-click bedtime DeepSeek recap · distill today's priors, screen arXiv, and steer live</div>
+                      </div>
+                    </div>
+                    <span className="apple-btn shrink-0 rounded-full px-3 py-1 text-xs font-medium">Begin</span>
+                  </button>
+                </div>
               </div>
-              {streaming ? (
-                <button type="button" onClick={stopRun} title="Stop running turn" className="flex h-8 w-8 items-center justify-center rounded-full bg-rose-500 text-white shadow-[0_0_20px_-4px_rgba(244,63,94,0.85)] transition hover:scale-105 active:scale-90">
-                  <Square className="h-3.5 w-3.5 fill-current" />
-                </button>
-              ) : (
-                <button type="submit" disabled={!input.trim()} title="Send (Enter)" className="apple-orb flex h-8 w-8 items-center justify-center rounded-full disabled:opacity-25">
-                  <ArrowUp className="h-4 w-4 stroke-[2.5]" />
-                </button>
-              )}
             </div>
-          </form>
-        </div>
-      </div>
+          ) : (
+            <>
+              <div className="flex-1 overflow-y-auto px-6 py-6">
+                <div className={`mx-auto space-y-6 ${isFull ? "max-w-3xl" : "max-w-full"}`}>
+                  {messages.length === 0 && !streaming && (
+                    <div className="space-y-3 pt-4">
+                      <h2 className="t1 text-lg font-semibold tracking-tight">Ask RoboDesk</h2>
+                      <div className="grid gap-2">
+                        {STARTER_CARDS.map((card) => { const Icon = card.icon; return <button key={card.title} onMouseMove={spotMove} onClick={() => send(card.prompt)} className="apple-bento apple-spot rounded-xl px-3.5 py-2.5 text-left"><div className="flex items-center gap-2"><Icon /><span className="t1 text-xs font-medium">{card.title}</span></div></button>; })}
+                      </div>
+                    </div>
+                  )}
+
+                  {messages.map((m) => (
+                    <div key={m.id} className={m.role === "user" ? "flex justify-end" : "border-b border-[var(--border-hair)] pb-5"}>
+                      <div className={m.role === "user" ? "apple-user-bubble max-w-[82%] rounded-[20px] px-4 py-2.5 text-[15px] leading-relaxed shadow-sm" : "t1"}>
+                        {m.role === "assistant" && ((m.tool_calls?.length || 0) > 0 || (m.memory_hits?.length || 0) > 0) && (() => {
+                          const steps = (m.tool_calls || []).map((t, idx) => normalizeStep(t, idx));
+                          const isOpen = !!openTraceMsg[m.id];
+                          return (
+                            <div className="mb-3 space-y-1.5">
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                {steps.length > 0 && (
+                                  <button onClick={() => setOpenTraceMsg((o) => ({ ...o, [m.id]: !o[m.id] }))} className="apple-btn inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px]">
+                                    {isOpen ? <ChevronDown className="h-3 w-3 text-[#0071E3]" /> : <ChevronRight className="h-3 w-3 text-emerald-500" />}
+                                    {steps.length} step{steps.length > 1 ? "s" : ""} · {steps[steps.length - 1]?.summary?.slice(0, 42)}
+                                  </button>
+                                )}
+                                {steps.length > 0 && <button onClick={() => inspectTurn(m.id)} className="apple-btn rounded-full px-2.5 py-0.5 text-[10px] t2">Code & Output →</button>}
+                                {(m.memory_hits?.length || 0) > 0 && <button onClick={() => inspectTurn(m.id)} className="inline-flex items-center gap-1 rounded-full border border-amber-500/30 bg-amber-500/10 px-2.5 py-0.5 text-[11px] text-amber-500 dark:text-amber-200"><Brain className="h-3 w-3" /> {m.memory_hits!.length} prior{m.memory_hits!.length > 1 ? "s" : ""}</button>}
+                              </div>
+                              {isOpen && (
+                                <ol className="space-y-1 rounded-xl border border-[var(--border-hair)] bg-[var(--bg-pill)] p-2.5 text-[11px]">
+                                  {steps.map((st, idx) => {
+                                    const meta = STEP_META[st.kind || "tool"] || STEP_META.tool;
+                                    return (
+                                      <li key={`${st.id}_${idx}`} onClick={() => inspectTurn(m.id)} className="flex cursor-pointer items-start gap-2 rounded-lg px-2 py-1 transition hover:bg-[var(--bg-pill-h)]">
+                                        <span className={`shrink-0 rounded border px-1.5 py-0.5 text-[10px] ${meta.cls}`}>{meta.label}</span>
+                                        <span className="t1 min-w-0 flex-1">{st.summary}</span>
+                                        {(st.code || st.output) && <span className="t3 shrink-0 text-[10px]">inspect</span>}
+                                      </li>
+                                    );
+                                  })}
+                                </ol>
+                              )}
+                            </div>
+                          );
+                        })()}
+                        {m.role === "user" ? <div className="whitespace-pre-wrap">{m.content}</div> : (<><FormattedText text={m.content} onOpenFilePath={onOpenFilePath} /><MessageRatingBar msg={m} onRated={(r, n) => setMessages((prev) => prev.map((x) => (x.id === m.id ? { ...x, rating: r, feedback_note: n } : x)))} /></>)}
+                      </div>
+                    </div>
+                  ))}
+
+                  {streaming && (
+                    <div className="rounded-2xl border border-[#0071E3]/30 bg-[var(--bg-pill)] px-5 py-4 t1">
+                      {(liveTools.length > 0 || liveHits.length > 0) && (() => {
+                        const last = liveTools[liveTools.length - 1];
+                        const lastThought = [...liveTools].reverse().find((x) => x.kind === "thought");
+                        const meta = last ? (STEP_META[last.kind || "tool"] || STEP_META.tool) : null;
+                        return (
+                          <div className="mb-3 space-y-1.5 rounded-xl border border-[var(--border-hair)] bg-[var(--bg-sheet)] px-3 py-2 text-xs">
+                            <div className="flex items-center justify-between gap-2">
+                              <span className="flex min-w-0 items-center gap-2 text-[#0071E3] dark:text-[#64D2FF]">
+                                <span className="h-1.5 w-1.5 shrink-0 animate-pulse rounded-full bg-[#0071E3]" />
+                                {meta && <span className={`shrink-0 rounded border px-1.5 py-0.5 text-[10px] ${meta.cls}`}>{meta.label}</span>}
+                                <span className="truncate font-medium">{last ? `Step ${liveTools.length} · ${last.summary}` : `${liveHits.length} prior${liveHits.length > 1 ? "s" : ""} matched`}</span>
+                              </span>
+                              <button onClick={() => inspectTurn(null)} className="t2 shrink-0 text-[11px] font-medium hover:text-[#0071E3]">{railOpen ? "Viewing Trace" : "Inspect Code →"}</button>
+                            </div>
+                            {lastThought && lastThought.id !== last?.id && <div className="t2 truncate pl-3.5 text-[11px]">Thought: {lastThought.summary}</div>}
+                          </div>
+                        );
+                      })()}
+                      {liveText ? <FormattedText text={liveText} onOpenFilePath={onOpenFilePath} /> : <span className="t2 text-sm">Working — step summaries & code appear live above and in Activity...</span>}
+                    </div>
+                  )}
+                  <div ref={endRef} />
+                </div>
+              </div>
+              <div className="px-5 pb-4 pt-2">{composerDock}</div>
+            </>
+          )}
         </div>
         {railOpen && <ActivityRail tools={railTools} hits={railHits} skills={railSkills} running={streaming && !inspectedId} onOpenFilePath={onOpenFilePath} onClose={() => { setRailOpen(false); setRailDismissed(true); }} />}
       </div>
